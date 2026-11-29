@@ -1,6 +1,6 @@
 import {fixtureFor,predictionOutcome} from './prediction-history.mjs';
 // Independent browser-only recreational score. No purchase, redemption or monetary equivalence.
-export const INITIAL_POINTS=10000;
+export const INITIAL_POINTS=0;
 export const newPoints=()=>({version:1,records:[],movements:[{id:'welcome',amount:INITIAL_POINTS,label:'Puntos gratuitos iniciales',date:new Date().toISOString()}]});
 export const balanceOf=s=>s.movements.reduce((n,m)=>n+m.amount,0);
 export function addRecord(s,r){

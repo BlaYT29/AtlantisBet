@@ -1,0 +1,11 @@
+import {initial,transition} from './movimientos.mjs';
+export const isLocal=()=>['http://127.0.0.1:5500','http://localhost:5500'].includes(location.origin);
+const key='atlantis.qa.visual.v045';
+const flagKey='atlantis.qa.flags.v060';
+export function flags(){if(!isLocal())return {deposit:false,withdraw:false};try{const x=JSON.parse(localStorage.getItem(flagKey)||'null');return {deposit:x?.deposit!==false,withdraw:x?.withdraw!==false}}catch{return {deposit:true,withdraw:true}}}
+export function setFlag(name,value){if(!isLocal()||!['deposit','withdraw'].includes(name)||typeof value!=='boolean')throw Error('Configuración local inválida.');localStorage.setItem(flagKey,JSON.stringify({...flags(),[name]:value}));window.dispatchEvent(new Event('atl-qa-change'));}
+export function operationAllowed(event,config){if(['create','payment'].includes(event.type))return config.deposit;if(event.type==='request')return config.withdraw;return true;}
+export function read(){try{const x=JSON.parse(localStorage.getItem(key)||'null');return Array.isArray(x?.orders)&&Array.isArray(x?.requests)?x:initial()}catch{return initial()}}
+export function subscribe(fn){const listener=e=>{if(e.type==='storage'&&e.key!==key&&e.key!==flagKey&&e.key!==null)return;fn(read())};for(const name of ['storage','atl-qa-change','pageshow','focus'])window.addEventListener(name,listener);return()=>{for(const name of ['storage','atl-qa-change','pageshow','focus'])window.removeEventListener(name,listener)}}
+export async function apply(event){if(!isLocal())throw Error('Disponible únicamente en el ensayo local.');if(!navigator.locks)throw Error('Abre el proyecto en Chrome o Edge actualizado para sincronizar las pestañas.');return navigator.locks.request(key,()=>{if(!operationAllowed(event,flags()))throw Error('Operación de prueba deshabilitada.');const next=transition(read(),event);localStorage.setItem(key,JSON.stringify(next));window.dispatchEvent(new Event('atl-qa-change'));return next})}
+export async function reset(){if(!isLocal()||!navigator.locks)throw Error('Reinicio local no disponible.');return navigator.locks.request(key,()=>{localStorage.removeItem(key);window.dispatchEvent(new Event('atl-qa-change'));return initial()})}
