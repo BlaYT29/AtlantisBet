@@ -179,3 +179,36 @@ header{gap:14px}header>nav{min-width:0;gap:5px}header>nav button{white-space:now
 /* V81: method selection (visual only; no monetary operations). */
 .nw-select{width:100%;display:flex!important;align-items:center;gap:12px;text-align:left;margin:8px 0;min-height:66px;cursor:pointer}.nw-select.selected{border-color:#42d7cd;box-shadow:0 0 0 1px #42d7cd;background:#193849}.nw-brand{display:grid;place-items:center;width:76px;min-width:76px;height:43px;border-radius:6px;background:#fff;color:#075e88;font-size:11px;font-weight:800;text-align:center;line-height:1.1;padding:5px}.nw-brand-wp{color:#6f246e}.nw-method-copy{display:grid;gap:4px;flex:1;min-width:0}.nw-method-copy small{font-size:11px;white-space:normal}.nw-radio{border:1px solid #9ab4c9;border-radius:50%;width:18px;height:18px;min-width:18px;display:grid;place-items:center}.nw-select.selected .nw-radio{border-color:#42d7cd}.nw-select.selected .nw-radio:after{content:'';width:10px;height:10px;border-radius:50%;background:#42d7cd}
 @media(max-width:420px){.nw-brand{width:60px;min-width:60px}.nw-select{gap:7px;padding:9px}}
+
+@media (max-width: 480px) {
+  header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px;
+  }
+
+  header .brand {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: flex-start;
+    font-size: clamp(18px, 5vw, 24px);
+    gap: 6px;
+    overflow: hidden;
+  }
+
+  header .brand img {
+    width: 24px;
+    flex-shrink: 0;
+  }
+
+  header .actions {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  header .actions button {
+    min-width: 0;
+    white-space: nowrap;
+  }
+}

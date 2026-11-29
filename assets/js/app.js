@@ -197,7 +197,7 @@ function predictionHistory(){const all=savedPredictions(),list=filterRecords(all
 // BILLETERA, DEPÓSITOS CON MERCADO PAGO Y RETIROS
 // ============================================================================
 let walletTab='deposit', walletAmount=5000, walletMethod='mp', walletBusy=false, walletMessage='';
-const MIN_DEPOSIT=1000, MAX_DEPOSIT=1000000;
+const MIN_DEPOSIT=1000, MIN_WITHDRAW=20000, MAX_DEPOSIT=1000000;
 const cleanWalletAmount=v=>Math.min(MAX_DEPOSIT,Math.max(0,Math.floor(Number(v)||0)));
 
 const CHILE_BANKS_AND_PREPAID=[
@@ -228,9 +228,21 @@ let cancellingWithdrawalId=null;
 let useSavedAccount=true;
 let addingNewAccount=false;
 
+// Solo letras y espacios para el nombre del titular
+function sanitizeHolderName(val){
+  return String(val||'')
+    .replace(/[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ\s]/g,'')
+    .replace(/\s{2,}/g,' ');
+}
+
+// Solo dígitos para RUT y número de cuenta
+function sanitizeDigitsOnly(val){
+  return String(val||'').replace(/\D+/g,'');
+}
+
 // Enmascara el número de cuenta mostrando solo los últimos 4 dígitos
 function maskAccountNumber(num){
-  const clean=String(num||'').trim();
+  const clean=sanitizeDigitsOnly(num);
   if(!clean)return '••••';
   return `•••• ${clean.slice(-4)}`;
 }
@@ -241,11 +253,11 @@ function getLastWithdrawalAccount(){
   const w=userWithdrawals[0];
   if(!w||!w.bank||!w.account_type||!w.account_number)return null;
   return {
-    holderName:String(w.holder_name||'').trim(),
-    rut:String(w.rut||'').trim(),
+    holderName:sanitizeHolderName(w.holder_name||'').trim(),
+    rut:sanitizeDigitsOnly(w.rut||''),
     bank:String(w.bank||'').trim(),
     accountType:String(w.account_type||'').trim(),
-    accountNumber:String(w.account_number||'').trim()
+    accountNumber:sanitizeDigitsOnly(w.account_number||'')
   };
 }
 
@@ -254,19 +266,19 @@ function resolveWithdrawalAccount(){
   const lastAcc=getLastWithdrawalAccount();
   if(lastAcc&&useSavedAccount&&!addingNewAccount){
     return {
-      holderName:lastAcc.holderName||withdrawForm.holderName.trim(),
-      rut:lastAcc.rut||withdrawForm.rut.trim(),
+      holderName:lastAcc.holderName||sanitizeHolderName(withdrawForm.holderName).trim(),
+      rut:lastAcc.rut||sanitizeDigitsOnly(withdrawForm.rut),
       bank:lastAcc.bank,
       accountType:lastAcc.accountType,
       accountNumber:lastAcc.accountNumber
     };
   }
   return {
-    holderName:($('nwHolderName')?.value??withdrawForm.holderName).trim(),
-    rut:($('nwRut')?.value??withdrawForm.rut).trim(),
+    holderName:sanitizeHolderName(($('nwHolderName')?.value??withdrawForm.holderName)).trim(),
+    rut:sanitizeDigitsOnly(($('nwRut')?.value??withdrawForm.rut)),
     bank:withdrawForm.bank.trim(),
     accountType:withdrawForm.accountType.trim(),
-    accountNumber:($('nwAccountNumber')?.value??withdrawForm.accountNumber).trim()
+    accountNumber:sanitizeDigitsOnly(($('nwAccountNumber')?.value??withdrawForm.accountNumber))
   };
 }
 
@@ -483,16 +495,20 @@ async function submitWalletAction(){
     const chosen=resolveWithdrawalAccount();
     withdrawForm={...chosen};
 
+    if(amount<MIN_WITHDRAW||amount>MAX_DEPOSIT){
+      walletMessage=`El retiro mínimo es de ${nf(MIN_WITHDRAW)} CLP y el máximo de ${nf(MAX_DEPOSIT)} CLP.`;
+      restrictedWallet('withdraw');
+      return;
+    }
+
     if(
-      amount<MIN_DEPOSIT ||
-      amount>MAX_DEPOSIT ||
-      chosen.holderName.length<3 ||
-      chosen.rut.length<7 ||
-      !chosen.bank ||
-      !chosen.accountType ||
+      chosen.holderName.length<3||
+      chosen.rut.length<7||
+      !chosen.bank||
+      !chosen.accountType||
       chosen.accountNumber.length<4
     ){
-      walletMessage=`Completa nombre, RUT, banco/billetera, tipo de cuenta, número de cuenta y un monto entre ${nf(MIN_DEPOSIT)} y ${nf(MAX_DEPOSIT)} CLP.`;
+      walletMessage='Revisa nombre (solo letras), RUT (solo números), banco/billetera, tipo de cuenta y número de cuenta (solo números).';
       restrictedWallet('withdraw');
       return;
     }
@@ -594,6 +610,7 @@ function restrictedWallet(tab=walletTab){
   walletTab=tab==='withdraw'?'withdraw':'deposit';
   if(walletMethod!=='mp')walletMethod='mp';
   const state=pointsState(),deposit=walletTab==='deposit';
+  const amountPlaceholder=deposit?MIN_DEPOSIT:MIN_WITHDRAW;
   const canSubmit=deposit?(!walletBusy&&cleanWalletAmount(walletAmount)>=MIN_DEPOSIT):!walletBusy;
 
   // Define si existe cuenta previa y si el formulario de nueva cuenta debe desplegarse
@@ -613,7 +630,7 @@ function restrictedWallet(tab=walletTab){
     <div class="nw-saved-accounts" style="border:1px solid var(--line,#2a4255);border-radius:12px;padding:12px;margin:12px 0;display:grid;gap:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
         <b>Cuenta de retiro</b>
-        <small style="opacity:.8">Retiros habilitados</small>
+        <small style="opacity:.8">Mínimo ${nf(MIN_WITHDRAW)} CLP</small>
       </div>
       <button type="button" data-select-saved-account style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border-radius:10px;border:1px solid ${savedSelected?'#38bdf8':'var(--line,#2a4255)'};background:${savedSelected?'rgba(56,189,248,.12)':'rgba(12,24,36,.75)'};color:inherit;cursor:pointer;text-align:left">
         <span style="display:flex;align-items:center;gap:10px">
@@ -638,13 +655,13 @@ function restrictedWallet(tab=walletTab){
     <div class="nw-bank-box" style="border:1px solid var(--line,#2a4255);border-radius:12px;padding:14px;margin:12px 0;display:grid;gap:10px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
         <b>${lastAcc?'Nueva cuenta bancaria':'Datos bancarios'}</b>
-        <small style="opacity:.8">${lastAcc?'Ingresa otra cuenta':'Retiros habilitados'}</small>
+        <small style="opacity:.8">${lastAcc?'Ingresa otra cuenta':`Retiro mín. ${nf(MIN_WITHDRAW)} CLP`}</small>
       </div>
-      <label class="nw-label" for="nwHolderName">Nombre completo del titular</label>
-      <input id="nwHolderName" type="text" maxlength="120" value="${escapeHTML(withdrawForm.holderName)}" placeholder="Nombre y apellidos">
+      <label class="nw-label" for="nwHolderName">Nombre completo del titular (solo letras)</label>
+      <input id="nwHolderName" type="text" maxlength="120" value="${escapeHTML(sanitizeHolderName(withdrawForm.holderName))}" placeholder="Nombre y apellidos">
 
-      <label class="nw-label" for="nwRut">RUT del titular</label>
-      <input id="nwRut" type="text" maxlength="20" value="${escapeHTML(withdrawForm.rut)}" placeholder="12.345.678-9">
+      <label class="nw-label" for="nwRut">RUT del titular (solo números)</label>
+      <input id="nwRut" type="text" maxlength="20" inputmode="numeric" value="${escapeHTML(sanitizeDigitsOnly(withdrawForm.rut))}" placeholder="123456789">
 
       <span class="nw-label">Banco o billetera / prepago</span>
       ${darkDropdownHTML({id:'nwBank',labelText:'Banco',placeholder:'Seleccionar banco o prepago',value:withdrawForm.bank,items:CHILE_BANKS_AND_PREPAID,grouped:true})}
@@ -652,8 +669,8 @@ function restrictedWallet(tab=walletTab){
       <span class="nw-label">Tipo de cuenta</span>
       ${darkDropdownHTML({id:'nwAccountType',labelText:'Tipo de cuenta',placeholder:'Seleccionar tipo de cuenta',value:withdrawForm.accountType,items:ACCOUNT_TYPES,grouped:false})}
 
-      <label class="nw-label" for="nwAccountNumber">Número de cuenta</label>
-      <input id="nwAccountNumber" type="text" maxlength="40" inputmode="numeric" value="${escapeHTML(withdrawForm.accountNumber)}" placeholder="Número de cuenta bancaria o prepago">
+      <label class="nw-label" for="nwAccountNumber">Número de cuenta (solo números)</label>
+      <input id="nwAccountNumber" type="text" maxlength="40" inputmode="numeric" value="${escapeHTML(sanitizeDigitsOnly(withdrawForm.accountNumber))}" placeholder="Solo números">
     </div>
   `;
 
@@ -666,7 +683,7 @@ function restrictedWallet(tab=walletTab){
     </details>
   `:'';
 
-  general(`<section class="normal-wallet"><h2>Mi billetera</h2><div class="nw-balance"><small>Saldo disponible</small><strong data-points-balance>${pointsText()}</strong></div><p class="nw-notice">Saldo sincronizado con tu cuenta.</p>${pointsError?`<p class="nw-notice">${escapeHTML(pointsError)}</p>`:''}<div class="wallet-actions"><button data-wallet-tab="deposit" class="${deposit?'active':''}">Depósito</button><button data-wallet-tab="withdraw" class="${!deposit?'active':''}">Retiro</button></div>${deposit?'<span class="nw-label">Método de pago</span><div role="radiogroup" aria-label="Método de pago">'+walletMethods()+'</div>':withdrawFieldsHtml}<label class="nw-label" for="nwAmount">Monto (CLP)</label><input id="nwAmount" type="number" min="${MIN_DEPOSIT}" max="${MAX_DEPOSIT}" step="100" inputmode="numeric" value="${walletAmount||''}" placeholder="${MIN_DEPOSIT}"><div class="nw-presets">${[1000,5000,10000,20000].map(n=>`<button type="button" data-wallet-amount="${n}">${nf(n)}</button>`).join('')}</div><button type="button" class="primary nw-submit" data-wallet-submit ${canSubmit?'':'disabled'}>${walletBusy?(deposit?'Conectando con Mercado Pago…':'Enviando solicitud…'):(deposit?'Depositar con Mercado Pago':'Solicitar retiro')}</button>${walletMessage?`<p class="nw-notice" role="status" aria-live="polite">${escapeHTML(walletMessage)}</p>`:(deposit?`<p class="nw-notice">Serás redirigido a Mercado Pago. Monto mínimo: ${nf(MIN_DEPOSIT)} CLP.</p>`:'<p class="nw-notice">Horarios de retiro: 09:00 a 13:00 y 18:00 a 23:00 (hora Chile). Puedes cancelar solicitudes pendientes para recuperar tu saldo.</p>')}${withdrawHistoryHtml}<details class="nw-history"><summary>Movimientos recientes</summary><div class="wallet-ledger">${(state?.movements||[]).slice(0,20).map(m=>`<div><span><b>${escapeHTML(m.label)}</b><small>${escapeHTML(new Date(m.date).toLocaleString('es-CL',{timeZone:'America/Santiago'}))}${m.ticket?' · #'+escapeHTML(m.ticket.slice(0,8)):''}</small></span><strong class="${m.amount<0?'negative':'positive'}">${m.amount>0?'+':''}${formatPoints(m.amount)} CLP</strong></div>`).join('')||`<p>${escapeHTML(pointsError||'Consultando movimientos en Supabase…')}</p>`}</div><button data-account="tickets">Ver mis tickets</button></details></section>`);
+  general(`<section class="normal-wallet"><h2>Mi billetera</h2><div class="nw-balance"><small>Saldo disponible</small><strong data-points-balance>${pointsText()}</strong></div><p class="nw-notice">Saldo sincronizado con tu cuenta.</p>${pointsError?`<p class="nw-notice">${escapeHTML(pointsError)}</p>`:''}<div class="wallet-actions"><button data-wallet-tab="deposit" class="${deposit?'active':''}">Depósito</button><button data-wallet-tab="withdraw" class="${!deposit?'active':''}">Retiro</button></div>${deposit?'<span class="nw-label">Método de pago</span><div role="radiogroup" aria-label="Método de pago">'+walletMethods()+'</div>':withdrawFieldsHtml}<label class="nw-label" for="nwAmount">Monto (CLP)</label><input id="nwAmount" type="number" min="${amountPlaceholder}" max="${MAX_DEPOSIT}" step="100" inputmode="numeric" value="${walletAmount||''}" placeholder="${amountPlaceholder}"><div class="nw-presets">${[1000,5000,10000,20000].map(n=>`<button type="button" data-wallet-amount="${n}">${nf(n)}</button>`).join('')}</div><button type="button" class="primary nw-submit" data-wallet-submit ${canSubmit?'':'disabled'}>${walletBusy?(deposit?'Conectando con Mercado Pago…':'Enviando solicitud…'):(deposit?'Depositar con Mercado Pago':'Solicitar retiro')}</button>${walletMessage?`<p class="nw-notice" role="status" aria-live="polite">${escapeHTML(walletMessage)}</p>`:(deposit?`<p class="nw-notice">Serás redirigido a Mercado Pago. Monto mínimo: ${nf(MIN_DEPOSIT)} CLP.</p>`:`<p class="nw-notice">Retiro mínimo: ${nf(MIN_WITHDRAW)} CLP · Horarios: 09:00 a 13:00 y 18:00 a 23:00 (hora Chile).</p>`)}${withdrawHistoryHtml}<details class="nw-history"><summary>Movimientos recientes</summary><div class="wallet-ledger">${(state?.movements||[]).slice(0,20).map(m=>`<div><span><b>${escapeHTML(m.label)}</b><small>${escapeHTML(new Date(m.date).toLocaleString('es-CL',{timeZone:'America/Santiago'}))}${m.ticket?' · #'+escapeHTML(m.ticket.slice(0,8)):''}</small></span><strong class="${m.amount<0?'negative':'positive'}">${m.amount>0?'+':''}${formatPoints(m.amount)} CLP</strong></div>`).join('')||`<p>${escapeHTML(pointsError||'Consultando movimientos en Supabase…')}</p>`}</div><button data-account="tickets">Ver mis tickets</button></details></section>`);
 
   const inp=$('nwAmount');
   if(inp){
@@ -679,19 +696,21 @@ function restrictedWallet(tab=walletTab){
   }
 
   if(!deposit){
-    const bindField=(id,key)=>{
+    const bindSanitizedField=(id,key,sanitizer)=>{
       const el=$(id);
       if(!el)return;
       const handler=()=>{
-        withdrawForm[key]=el.value;
+        const cleaned=sanitizer(el.value);
+        if(el.value!==cleaned)el.value=cleaned;
+        withdrawForm[key]=cleaned;
         walletMessage='';
       };
       el.oninput=handler;
       el.onchange=handler;
     };
-    bindField('nwHolderName','holderName');
-    bindField('nwRut','rut');
-    bindField('nwAccountNumber','accountNumber');
+    bindSanitizedField('nwHolderName','holderName',sanitizeHolderName);
+    bindSanitizedField('nwRut','rut',sanitizeDigitsOnly);
+    bindSanitizedField('nwAccountNumber','accountNumber',sanitizeDigitsOnly);
     void loadUserWithdrawals();
   }
 }
