@@ -96,6 +96,10 @@ function matchQuotes(m,now=Date.now()){
   if(apiQ&&Array.isArray(apiQ.values)&&apiQ.values.some(x=>roundOdd(x)>1)){
     return apiQ.values.map(roundOdd);
   }
+  const directQuotes=Array.isArray(m.quotes)?m.quotes:null;
+  if(directQuotes&&directQuotes.some(x=>roundOdd(x)>1)){
+    return directQuotes.map(roundOdd);
+  }
   const manualArr=Array.isArray(m.manualQuotes)?m.manualQuotes:(Array.isArray(m.overrideQuotes)?m.overrideQuotes:(m.source==='manual'&&Array.isArray(m.references)?m.references:null));
   if(manualArr&&manualArr.some(x=>roundOdd(x)>1)){
     return manualArr.map(roundOdd);
@@ -156,7 +160,6 @@ function slipBonusWarnings(){
   return warnings;
 }
 // --- [FIN BLOQUE 2: CASCADA DE CUOTAS (API -> MANUAL), MERCADOS EXTRA Y REGLAS DE BONO] ---
-
 // --- [BLOQUE 3: TALÓN, BORRADORES, MÍNIMO 500 CLP, TOPE 15, BONO Y GUARDADO] ---
 const nf=n=>new Intl.NumberFormat('es-CL',{maximumFractionDigits:0}).format(Math.round(Number(n)||0));
 const storageKey=()=>`atl.sports.v23.${currentUser?.id||'guest'}`;
@@ -362,7 +365,7 @@ function openBonusInfoModal(){
     <button class="backAccount" data-account="bonuses">‹ Mis bonos</button>
     <div class="bonus-info-modal">
       <h2>Detalle de bono</h2>
-      <p class="muted">Al completar el rollover, el saldo de bono pasa a tu saldo disponible.</p>
+      <p class="muted">Al completar el rollover, el saldo de bono pasa a tu saldo disponible (tope máximo 50.000 CLP).</p>
       <div class="profileFields" style="margin:14px 0">
         <div><small>Saldo de bono</small><b>${nf(bonusBalance)} CLP</b></div>
         <div><small>Rollover completado</small><b>${nf(done)} / ${nf(target)} CLP</b></div>
@@ -392,18 +395,31 @@ function openBonusInfoModal(){
 
 function renderProfileBonusesSection(){
   const active=getActiveBonus();
+  const bonusBalance=active?Math.max(0,Number(active.bonus_balance_clp||0)):0;
+  const done=active?Math.max(0,Number(active.rollover_completed_clp||0)):0;
+  const target=active?Math.max(0,Number(active.rollover_target_clp||0)):0;
+  const pct=target>0?Math.min(100,Math.round((done/target)*100)):0;
+  const minSimple=active?Number(active.min_simple_odd||1.5).toFixed(2):'1.50';
+  const minCombo=active?Number(active.min_combo_leg_odd||1.3).toFixed(2):'1.30';
 
   return `
     <section class="profile-bonuses" style="max-width:560px;display:grid;gap:12px">
       ${active ? `
-        <div style="border:1px solid #38bdf8;border-radius:12px;padding:14px;background:rgba(15,28,42,.75);display:grid;gap:8px">
+        <div style="border:1px solid #38bdf8;border-radius:12px;padding:15px;background:rgba(15,28,42,.82);display:grid;gap:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
             <b>Bono activo</b>
             <button type="button" data-open-bonus-info aria-label="Información del bono" style="width:20px;height:20px;border-radius:999px;border:1px solid #38bdf8;background:rgba(56,189,248,.14);color:#7dd3fc;font-size:12px;line-height:1;cursor:pointer;padding:0">i</button>
           </div>
-          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-            <span>Saldo de bono: <b>${nf(active.bonus_balance_clp)} CLP</b></span>
-            <span>Rollover: <b>${nf(active.rollover_completed_clp)} / ${nf(active.rollover_target_clp)} CLP</b></span>
+          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.95rem">
+            <span>Saldo de bono: <b style="color:#42d7cd">${nf(bonusBalance)} CLP</b></span>
+            <span>Rollover: <b>${nf(done)} / ${nf(target)} CLP</b> (${pct}%)</span>
+          </div>
+          <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="width:100%;height:9px;border-radius:999px;background:rgba(15,23,42,.9);border:1px solid rgba(56,189,248,.25);overflow:hidden">
+            <div style="width:${pct}%;height:100%;border-radius:999px;background:linear-gradient(90deg,#38bdf8,#42d7cd)"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.84rem;opacity:.82">
+            <span>Mín. simple: <b>${minSimple}</b></span>
+            <span>Mín. combinada: <b>${minCombo}</b></span>
           </div>
         </div>
       ` : ''}
@@ -559,7 +575,43 @@ function updateNumbers(source){const t=totals();document.querySelectorAll('[data
 function updateSlip(){ if(feedLoaded)pruneSelections(); updateMini(); $('sideSlip').innerHTML=slip();$('slipCount').textContent=selections.size;$('mobileSlip').hidden=!selections.size;document.body.classList.toggle('has-slip',selections.size>0); $('walletBtn').hidden=!currentUser; $('ticketShortcut').hidden=!currentUser; document.querySelectorAll('[data-quick-deposit]').forEach(x=>x.hidden=!currentUser); document.body.classList.toggle('signed-in',!!currentUser); if(currentUser)$('walletBtn').querySelector('b').textContent=headerWalletText();updateMatchDock();saveDraft();}
 function updateOpenMatchSelections(){if(!$('matchModal').open)return;const body=$('matchBody');for(const b of body.querySelectorAll('[data-choice]')){const [id,raw]=b.dataset.choice.split(':');const key=/^[012]$/.test(raw)?Number(raw):raw;const active=selections.get(id)===key;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}const right=body.querySelector('.detailright');if(right)right.innerHTML='<h3>Mi talón</h3>'+slip();updateMatchDock();}
 function refreshSlips(){updateSlip();if($('generalModal').open&&$('generalBody').querySelector('.slipmodes'))general('<h2>Mi talón</h2>'+slip());updateOpenMatchSelections()}
-function render(){updateSlip();let [v,,k]=base.split('/');renderFilters(v);const inView=m=>(v==='resultados'?['finished','cancelled','abandoned','postponed','suspended'].includes(viewStatus(m)):v==='en-vivo'?viewStatus(m)==='live':v==='deportes'?['scheduled','unknown'].includes(viewStatus(m)):['scheduled','live','unknown'].includes(viewStatus(m)));const timeOk=m=>!hours||v==='en-vivo'||(v==='resultados'?Date.now()-m.date>=0&&Date.now()-m.date<=hours*3600000:m.date-Date.now()>0&&m.date-Date.now()<=hours*3600000);const allAvailable=matches.filter(m=>inView(m)&&timeOk(m)&&(v==='resultados'||m.status==='live'||inFourDays(m.date)));const calendarMode=v==='deportes'?true:fullCatalog;const available=visibleCatalog(allAvailable,v,calendarMode);$('catalogControls').hidden=v!=='deportes';$('catalogAll').setAttribute('aria-pressed',String(calendarMode));$('catalogQuotes').setAttribute('aria-pressed',String(!calendarMode));renderLeagueMenu(available,k);let rows=available.filter(m=>(!competitionFilter||competitionGroupId(m)===competitionFilter)&&(!k||m.league===k)&&(`${cleanTeamName(m.home)} ${cleanTeamName(m.away)} ${m.home} ${m.away} ${cleanLeagueName(m.competition,m.league)} ${m.competition||name(m.league)}`.toLowerCase().includes(query)));const activeCompLabel=cleanLeagueName(available.find(m=>m.league===k&&competitionGroupId(m)===competitionFilter)?.competition,k);$('heading').textContent=k?(competitionFilter?activeCompLabel:cleanLeagueName(name(k),k)):({inicio:'Partidos destacados',deportes:'Calendario de próximos partidos','en-vivo':'En vivo',resultados:'Resultados'}[v]||'Partidos');$('referenceDisclosure').hidden=!rows.some(m=>catalogQuoteAvailable(m));$('matches').innerHTML=rows.length?`<div class="section-tools"><button data-all-sections="${collapseAllDefault?'expand':'collapse'}">${collapseAllDefault?'Expandir todas':'Contraer todas'}</button></div>`+[['favorites','Tus favoritos',null],...groupCompetitions(rows.filter(m=>!fav.has(m.id)),leagues).flatMap(g=>g.items.map(x=>[g.key,cleanLeagueName(g.title===x.title?g.title:g.title+' · '+x.title,g.key),x.id]))].map(([key,n,comp])=>{let group=rows.filter(m=>key==='favorites'?fav.has(m.id):m.league===key&&competitionGroupId(m)===comp&&!fav.has(m.id));const sec=sectionKey(key,comp),closed=key!=='favorites'&&(collapseAllDefault?!collapsedSections.has(sec):collapsedSections.has(sec));return group.length?`<section class="group"><h3><button class="section-toggle" data-section="${sec}" aria-expanded="${!closed}" ${key==='favorites'?'disabled':''}>${key==='favorites'?'★':`<img src="${img(key)}" alt="">`}<span>${escapeHTML(n)}</span><small>${group.length}</small>${key==='favorites'?'':`<span aria-hidden="true">${closed?'+':'−'}</span>`}</button></h3><div class="section-body" ${closed?'hidden':''}>${group.map(m=>`<article class="match"><button class="matchlink" data-match="${m.id}"><span class="date">${fmt(m.date)}</span><span class="teams">${key==='favorites'?`<small class="favleague">${escapeHTML(cleanLeagueName(m.competition,m.league))}</small>`:''}<b>${m.homeLogo?`<img class="team-logo" src="${escapeHTML(m.homeLogo)}" alt="">`:""}<span class="team-text">${escapeHTML(cleanTeamName(m.home))}</span></b><b>${m.awayLogo?`<img class="team-logo" src="${escapeHTML(m.awayLogo)}" alt="">`:""}<span class="team-text">${escapeHTML(cleanTeamName(m.away))}</span></b></span><span class="state ${viewStatus(m)}">${m.secondaryFinal?"Final informado":m.status==="scheduled"?"":label[viewStatus(m)]}<strong>${m.status==="scheduled"&&!m.secondaryFinal?"":viewScore(m)}</strong></span><span class="arrow">›</span></button>${m.status!=="finished"?choiceButtons(m):""}<button class="star" data-fav="${m.id}" aria-label="Favorito" aria-pressed="${fav.has(m.id)}">${fav.has(m.id)?'★':'☆'}</button></article>`).join('')}</div></section>`:''}).join(''):`<div class="empty"><h3>No hay encuentros ${hours?(v==='resultados'?'en el período seleccionado':'en el período próximo seleccionado'):'en esta sección'}</h3><p>Prueba otro filtro o competición.</p><button data-hours="0">Mostrar todos</button></div>`;document.querySelectorAll('[data-hours]').forEach(b=>b.classList.toggle('active',+b.dataset.hours===hours));document.querySelectorAll('[data-route]').forEach(b=>b.classList.toggle('active',b.dataset.route===base));}
+
+function normalizeTeamMatchKey(name){
+  return String(name||'')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase()
+    .split('/')[0]
+    .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g,' ')
+    .replace(/[^a-z0-9]+/g,' ')
+    .trim();
+}
+
+function deduplicateMatches(list){
+  const rank=m=>{
+    const hasOdds=catalogQuoteAvailable(m)?2:0;
+    const isAF=(String(m.id||'').startsWith('AF-')||m.source==='api-football')?1:0;
+    return hasOdds+isAF;
+  };
+  const sorted=[...list].sort((a,b)=>rank(b)-rank(a));
+  const kept=[];
+  for(const m of sorted){
+    const hA=normalizeTeamMatchKey(cleanTeamName(m.home));
+    const aA=normalizeTeamMatchKey(cleanTeamName(m.away));
+    const tA=+new Date(m.date);
+    const isDup=kept.some(k=>{
+      const hB=normalizeTeamMatchKey(cleanTeamName(k.home));
+      const aB=normalizeTeamMatchKey(cleanTeamName(k.away));
+      const samePair=(hA===hB&&aA===aB)||(hA===aB&&aA===hB);
+      const closeTime=Number.isFinite(tA)&&Number.isFinite(+new Date(k.date))?Math.abs(tA-+new Date(k.date))<=3*3600*1000:true;
+      return samePair&&closeTime;
+    });
+    if(!isDup)kept.push(m);
+  }
+  return kept;
+}
+
+function render(){updateSlip();let [v,,k]=base.split('/');renderFilters(v);const inView=m=>(v==='resultados'?['finished','cancelled','abandoned','postponed','suspended'].includes(viewStatus(m)):v==='en-vivo'?viewStatus(m)==='live':v==='deportes'?['scheduled','unknown'].includes(viewStatus(m)):['scheduled','live','unknown'].includes(viewStatus(m)));const timeOk=m=>!hours||v==='en-vivo'||(v==='resultados'?Date.now()-m.date>=0&&Date.now()-m.date<=hours*3600000:m.date-Date.now()>0&&m.date-Date.now()<=hours*3600000);const allAvailable=matches.filter(m=>inView(m)&&timeOk(m)&&(v==='resultados'||m.status==='live'||inFourDays(m.date)));const calendarMode=v==='deportes'?true:fullCatalog;const available=deduplicateMatches(visibleCatalog(allAvailable,v,calendarMode));$('catalogControls').hidden=v!=='deportes';$('catalogAll').setAttribute('aria-pressed',String(calendarMode));$('catalogQuotes').setAttribute('aria-pressed',String(!calendarMode));renderLeagueMenu(available,k);let rows=available.filter(m=>(!competitionFilter||competitionGroupId(m)===competitionFilter)&&(!k||m.league===k)&&(`${cleanTeamName(m.home)} ${cleanTeamName(m.away)} ${m.home} ${m.away} ${cleanLeagueName(m.competition,m.league)} ${m.competition||name(m.league)}`.toLowerCase().includes(query)));const activeCompLabel=cleanLeagueName(available.find(m=>m.league===k&&competitionGroupId(m)===competitionFilter)?.competition,k);$('heading').textContent=k?(competitionFilter?activeCompLabel:cleanLeagueName(name(k),k)):({inicio:'Partidos destacados',deportes:'Calendario de próximos partidos','en-vivo':'En vivo',resultados:'Resultados'}[v]||'Partidos');$('referenceDisclosure').hidden=!rows.some(m=>catalogQuoteAvailable(m));$('matches').innerHTML=rows.length?`<div class="section-tools"><button data-all-sections="${collapseAllDefault?'expand':'collapse'}">${collapseAllDefault?'Expandir todas':'Contraer todas'}</button></div>`+[['favorites','Tus favoritos',null],...groupCompetitions(rows.filter(m=>!fav.has(m.id)),leagues).flatMap(g=>g.items.map(x=>[g.key,cleanLeagueName(g.title===x.title?g.title:g.title+' · '+x.title,g.key),x.id]))].map(([key,n,comp])=>{let group=rows.filter(m=>key==='favorites'?fav.has(m.id):m.league===key&&competitionGroupId(m)===comp&&!fav.has(m.id));const sec=sectionKey(key,comp),closed=key!=='favorites'&&(collapseAllDefault?!collapsedSections.has(sec):collapsedSections.has(sec));return group.length?`<section class="group"><h3><button class="section-toggle" data-section="${sec}" aria-expanded="${!closed}" ${key==='favorites'?'disabled':''}>${key==='favorites'?'★':`<img src="${img(key)}" alt="">`}<span>${escapeHTML(n)}</span><small>${group.length}</small>${key==='favorites'?'':`<span aria-hidden="true">${closed?'+':'−'}</span>`}</button></h3><div class="section-body" ${closed?'hidden':''}>${group.map(m=>`<article class="match"><button class="matchlink" data-match="${m.id}"><span class="date">${fmt(m.date)}</span><span class="teams">${key==='favorites'?`<small class="favleague">${escapeHTML(cleanLeagueName(m.competition,m.league))}</small>`:''}<b>${m.homeLogo?`<img class="team-logo" src="${escapeHTML(m.homeLogo)}" alt="">`:""}<span class="team-text">${escapeHTML(cleanTeamName(m.home))}</span></b><b>${m.awayLogo?`<img class="team-logo" src="${escapeHTML(m.awayLogo)}" alt="">`:""}<span class="team-text">${escapeHTML(cleanTeamName(m.away))}</span></b></span><span class="state ${viewStatus(m)}">${m.secondaryFinal?"Final informado":m.status==="scheduled"?"":label[viewStatus(m)]}<strong>${m.status==="scheduled"&&!m.secondaryFinal?"":viewScore(m)}</strong></span><span class="arrow">›</span></button>${m.status!=="finished"?choiceButtons(m):""}<button class="star" data-fav="${m.id}" aria-label="Favorito" aria-pressed="${fav.has(m.id)}">${fav.has(m.id)?'★':'☆'}</button></article>`).join('')}</div></section>`:''}).join(''):`<div class="empty"><h3>No hay encuentros ${hours?(v==='resultados'?'en el período seleccionado':'en el período próximo seleccionado'):'en esta sección'}</h3><p>Prueba otro filtro o competición.</p><button data-hours="0">Mostrar todos</button></div>`;document.querySelectorAll('[data-hours]').forEach(b=>b.classList.toggle('active',+b.dataset.hours===hours));document.querySelectorAll('[data-route]').forEach(b=>b.classList.toggle('active',b.dataset.route===base));}
 function sync(){let [route,id]=path().split('?matchId=');if(base!==route){resetSearch();if(base.split('/')[0]!==route.split('/')[0])hours=route.split('/')[0]==='resultados'?24:0;competitionFilter=''}base=route;if(route.split('/')[2])expandedGroups.add(route.split('/')[2]);try{competitionFilter=route.split('/')[3]?decodeURIComponent(route.split('/')[3]):''}catch{competitionFilter=''};render();if(id){let m=matches.find(x=>x.id===id);if(m)detail(m)}else if($('matchModal').open)$('matchModal').close()}
 function relatedMatches(m){const c=x=>String(x.competitionId||x.competition);const history=['finished','cancelled','abandoned','postponed','suspended'];return matches.filter(x=>x.id===m.id||(x.league===m.league&&(history.includes(m.status)?history.includes(x.status):!history.includes(x.status)&&(+x.date>=Date.now()||x.status==='live')))).sort((a,b)=>(c(a)===c(m)?0:1)-(c(b)===c(m)?0:1)||+a.date-+b.date);}
 function relatedHTML(m){const groups=new Map();for(const x of relatedMatches(m)){const k=cleanLeagueName(x.competition,x.league);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}return [...groups].map(([k,items])=>`<div class="related-group"><h4>${escapeHTML(k)}</h4><div class="related-group-items">${items.map(x=>`<button data-match="${x.id}" class="${x.id===m.id?'active':''}">${escapeHTML(cleanTeamName(x.home))}<br>${escapeHTML(cleanTeamName(x.away))}<small>${fmt(x.date)}</small></button>`).join('')}</div></div>`).join('');}

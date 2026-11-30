@@ -24,6 +24,14 @@ export function normalizeScore(m,now=Date.now(),linkFinished=false){
  const score=['live','finished'].includes(phase)&&scoreValue(m.home_score)&&scoreValue(m.away_score)?`${m.home_score} – ${m.away_score}`:'—';
  return {source:'sportscore',id:'SS-'+id,league,competition:competitionTitle(comp,c),competitionId:'SS-'+league+'-'+norm(comp),home,away,homeLogo:logo(m.home_logo),awayLogo:logo(m.away_logo),status:phase==='live'?'live':phase==='finished'?'finished':'scheduled',date,score,elapsed:phase==='live'&&scoreValue(m.live_minute)?Number(m.live_minute):null,details:{},ssSlug:matchSlug(m)};
 }
+function pairingKey(s){
+ return norm(s)
+  .replace(/\s+-\s+[a-z]{2,3}$/i,'')
+  .split('/')[0]
+  .replace(/\b(fc|cf|sc|cd|ca|se|cr|ec|es|saf|sad|club|deportes|deportivo|atletico|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce|rj|sp|mg|rs|pr|ba)\b/g,' ')
+  .replace(/[^a-z0-9]+/g,'')
+  .trim();
+}
 export function combineSports(primary,rows,now=Date.now()){
  const candidates=mergeRows([],rows).map(raw=>({raw,match:normalizeScore(raw,now,true)})).filter(x=>x.match);
  primary=primary.map(m=>{const title=competitionTitle(m.competition,leagueCountry(m.league));return title&&title!==m.competition?{...m,competition:title}:m;});
@@ -31,13 +39,24 @@ export function combineSports(primary,rows,now=Date.now()){
  const comparisons=compareCoverage(primary,candidates.map(x=>x.raw));
  for(let i=0;i<candidates.length;i++){
   const {match:m}=candidates[i];const comparison=comparisons[i];if(comparison.status==='coincidencia'){const original=comparison.candidates[0];const at=result.indexOf(original);if(at>=0&&m.ssSlug)result[at]={...original,ssSlug:m.ssSlug,...(m.status==='live'&&canUseLive({...original,ssSlug:m.ssSlug},liveSnapshot(candidates[i].raw),now)?{status:'live',score:m.score,elapsed:m.elapsed,secondaryLive:true}: {}),...(m.status==='finished'&&canShowSecondaryFinal({...original,ssSlug:m.ssSlug},secondaryFinalSnapshot(candidates[i].raw),now)?{secondaryFinal:secondaryFinalSnapshot(candidates[i].raw)}:{})};continue;}if(m.status==='finished'||comparison.status!=='sin coincidencia'||seen.has(m.id))continue;
-  // A similar pairing near kickoff is not safe to publish twice, even when names differ slightly.
-  const token=s=>norm(s).replace(/\b(fc|cf|sc|cd|club|deportes|deportivo)\b/g,'').replace(/[^a-z0-9]/g,'');
-  if(result.some(x=>x.league===m.league&&Math.abs(+x.date-+m.date)<=90*60000&&token(x.home)===token(m.home)&&token(x.away)===token(m.away)))continue;
+  const hM=pairingKey(m.home),aM=pairingKey(m.away);
+  const dupIdx=result.findIndex(x=>{
+   const hX=pairingKey(x.home),aX=pairingKey(x.away);
+   const samePair=hM&&aM&&hX&&aX&&((hX===hM&&aX===aM)||(hX===aM&&aX===hM));
+   const closeTime=Math.abs(+x.date-+m.date)<=3*3600000;
+   return samePair&&closeTime;
+  });
+  if(dupIdx>=0){
+   const existing=result[dupIdx];
+   if(existing.source==='api'&&m.ssSlug&&!existing.ssSlug){
+    result[dupIdx]={...existing,ssSlug:m.ssSlug};
+   }
+   continue;
+  }
   // Keep primary competition grouping when the title matches unambiguously.
   const ids=new Set(primary.filter(x=>x.league===m.league&&competitionKey(x.competition,leagueCountry(m.league))===competitionKey(m.competition,leagueCountry(m.league))).map(x=>x.competitionId));
   if(ids.size===1){m.competitionId=[...ids][0];m.competition=primary.find(x=>x.competitionId===m.competitionId&&x.league===m.league).competition;}
-  if(!ids.size){const peer=result.find(x=>x.source==='sportscore'&&x.league===m.league&&competitionKey(x.competition,leagueCountry(m.league))===competitionKey(m.competition,leagueCountry(m.league)));if(peer){m.competitionId=peer.competitionId;m.competition=peer.competition;}}
+  if(!ids.size){const peer=result.find(x=>x.source==='sportscore'&&x.league===m.league&&competitionKey(x.competition,leagueCountry(m.league))===competitionKey(x.competition,leagueCountry(m.league)));if(peer){m.competitionId=peer.competitionId;m.competition=peer.competition;}}
   seen.add(m.id);result.push(m);
  }
  return result.sort((a,b)=>+a.date-+b.date);
