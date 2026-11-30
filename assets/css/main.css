@@ -212,3 +212,53 @@ header{gap:14px}header>nav{min-width:0;gap:5px}header>nav button{white-space:now
     white-space: nowrap;
   }
 }
+/* V82: billetera separada del + y barra superior compacta en móvil */
+#quickDepositBtn{display:grid;place-items:center;width:34px;height:36px;padding:0;background:#46cfc9;color:#09252d;border-radius:8px;font-size:22px;font-weight:800;line-height:1;flex:0 0 auto}
+#quickDepositBtn:hover{background:#5be2da;color:#071d24}
+#walletBtn .wp-plus{display:none}
+
+@media(max-width:900px){
+  header .actions{flex-wrap:nowrap;justify-content:flex-end;gap:5px}
+  header .actions button{flex:0 0 auto!important;min-height:34px;padding:6px 8px;font-size:11px}
+  .actions #searchBtn,.actions #favBtn{width:32px!important;height:34px!important;flex:0 0 32px!important}
+  #walletBtn{gap:5px;padding:4px 8px!important}
+  #walletBtn svg{width:15px;height:15px}
+  #walletBtn b{font-size:11px}
+  #quickDepositBtn{width:32px!important;height:34px!important;font-size:19px}
+  #profileBtn{padding:3px 7px!important;gap:5px}
+  .avatar{width:26px;height:26px;font-size:11px}
+}
+
+@media(max-width:480px){
+  header{flex-wrap:wrap;gap:6px;padding:8px 10px}
+  header .brand{flex:1 1 auto;justify-content:flex-start;font-size:18px}
+  header .actions{width:100%;justify-content:space-between;gap:5px}
+  header .actions button{flex:0 0 auto!important}
+  #walletBtn{flex:1 1 auto!important;min-width:0;justify-content:center}
+  #walletBtn span{overflow:hidden;text-overflow:ellipsis}
+}
+#quickDepositBtn{
+  display:grid;
+  place-items:center;
+  min-width:44px;
+  width:46px;
+  height:40px;
+  padding:0 10px;
+  background:#46cfc9;
+  color:#09252d;
+  border-radius:9px;
+  font-size:24px;
+  font-weight:800;
+  line-height:1;
+  flex:0 0 auto;
+}
+#quickDepositBtn:hover{background:#5be2da;color:#071d24}
+
+@media(max-width:900px){
+  #quickDepositBtn{
+    min-width:40px!important;
+    width:42px!important;
+    height:36px!important;
+    font-size:21px!important;
+  }
+}

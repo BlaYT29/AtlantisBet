@@ -22,13 +22,15 @@ export function makeCloudPoints(client){
  }
  async function register(id,record){
   const items=record.items.map(({fixtureId,forecastKey,points,factor})=>({fixtureId,forecastKey,points,factor}));
+  const walletSource=(record?.walletSource==='bonus'||record?.calculation?.walletSource==='bonus')?'bonus':'real';
   const data=await request(id,'wallet_register_ticket',{
    p_id:record.id,
    p_mode:record.calculation.mode,
    p_items:items,
    p_used:record.calculation.used,
    p_result:record.calculation.result,
-   p_record:record
+   p_record:record,
+   p_wallet_source:walletSource
   });
   if(!data||data.id!==record.id)throw Error('No se pudo confirmar el ticket.');
   return data;
