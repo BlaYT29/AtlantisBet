@@ -163,6 +163,59 @@ function mergeOddsRows(rows){
   return byKey;
 }
 
+function pairKey(a,b){
+  const normTeam=s=>String(s||'')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g,'')
+    .toLowerCase()
+    .split('/')[0]
+    .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g,' ')
+    .replace(/[^a-z0-9]+/g,' ')
+    .trim();
+  const x=normTeam(a);
+  const y=normTeam(b);
+  return [x,y].sort().join('__');
+}
+
+function attachOddsToSecondaryMatches(merged,api,mergedOddsById){
+  const oddsByPair=new Map();
+  for(const m of api){
+    const numId=Number(String(m.id||'').replace(/^AF-/,''));
+    const q=mergedOddsById.get(numId);
+    if(!q)continue;
+    const qVals=[q.home,q.draw,q.away].map(v=>(v!=null&&Number.isFinite(Number(v))&&Number(v)>1?Number(v):null));
+    if(qVals.filter(Boolean).length<2)continue;
+    const key=pairKey(m.home,m.away);
+    if(!key)continue;
+    const list=oddsByPair.get(key)||[];
+    list.push({
+      dateMs:+new Date(m.date),
+      quotes:qVals,
+      quoteAt:q.provider_updated_at,
+      bookmaker:q.bookmaker_name,
+      extraMarkets:q.extra_markets&&Object.keys(q.extra_markets).length?q.extra_markets:null
+    });
+    oddsByPair.set(key,list);
+  }
+
+  for(const m of merged){
+    if(m.quotes||!String(m.id||'').startsWith('SS-'))continue;
+    const key=pairKey(m.home,m.away);
+    const candidates=oddsByPair.get(key)||[];
+    const mTime=+new Date(m.date);
+    const found=candidates.find(c=>!Number.isFinite(mTime)||!Number.isFinite(c.dateMs)||Math.abs(mTime-c.dateMs)<=3*3600*1000);
+    if(found){
+      m.quotes=found.quotes;
+      m.quoteAt=found.quoteAt;
+      m.bookmaker=found.bookmaker;
+      if(found.extraMarkets){
+        m.extraMarkets=found.extraMarkets;
+        m.manualExtraForecasts=buildManualExtraForecasts(found.extraMarkets);
+      }
+    }
+  }
+}
+
 export async function loadSports(){
   try{
     const result=[];
@@ -284,6 +337,7 @@ export async function loadSports(){
     secondaryStatus=secondary.status;
     secondaryDateStatus=secondary.dated;
     const merged=combineSports(api,secondary.rows);
+    attachOddsToSecondaryMatches(merged,api,mergedOddsById);
     const existingIds=new Set(merged.map(x=>x.id));
     for(const m of manualRows){
       const matchExisting=merged.find(x=>x.id===m.id||manualById.get(x.id)?.id===m.id);
