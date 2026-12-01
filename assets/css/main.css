@@ -262,3 +262,70 @@ header{gap:14px}header>nav{min-width:0;gap:5px}header>nav button{white-space:now
     font-size:21px!important;
   }
 }
+/* Aviso de cuota mínima en el talón (desktop estrecho y móvil) */
+.sideinfo .slip-bonus-warning,
+.slip-bonus-warning,
+#sideSlip [class*="min-odd"],
+#sideSlip [class*="odd-warning"] {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: #172a3d;
+  border: 1px solid #335269;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.slip-bonus-warning > strong,
+.slip-bonus-warning > b,
+.slip-bonus-warning h4 {
+  display: block;
+  margin: 0;
+  color: #62dcd6;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.slip-bonus-warning ul,
+.slip-bonus-warning p {
+  margin: 0;
+  padding-left: 16px;
+  color: #cfe0ee;
+}
+
+.slip-bonus-warning li {
+  margin: 4px 0;
+  line-height: 1.4;
+}
+
+@media (max-width: 900px) {
+  .slip-bonus-warning {
+    padding: 9px 10px;
+    font-size: 11px;
+  }
+}
+.slipbottom .nw-notice,
+.nw-notice {
+  display: block !important;
+  text-align: left;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.slipbottom .nw-notice b {
+  display: inline-block;
+  margin-bottom: 4px;
+}
+
+@media (max-width: 900px) {
+  .slipbottom .nw-notice,
+  .nw-notice {
+    font-size: 11px;
+    padding: 8px 10px;
+  }
+}

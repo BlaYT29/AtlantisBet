@@ -1,430 +1,430 @@
-import {canUseLive,canShowSecondaryFinal} from './live-score.mjs?v=770';
-import {mergePairedStats} from './paired-stats.mjs?v=750';
-import {europeanCompetition,europeanCountries} from './europe-catalog.mjs?v=720';
-import {combineSports,supplementaryScores,sportsDetail} from './catalog-sportscore.mjs?v=770';
-import {extraForecasts} from './forecast-markets.mjs?v=810';
-import {client} from './supabase-client.js?v=180';
-import {visibleStatus} from './competition-menu.js?v=290';
+import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
+import { mergePairedStats } from './paired-stats.mjs?v=750';
+import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
+import { combineSports, supplementaryScores, sportsDetail } from './catalog-sportscore.mjs?v=770';
+import { extraForecasts } from './forecast-markets.mjs?v=810';
+import { client } from './supabase-client.js?v=180';
+import { visibleStatus } from './competition-menu.js?v=290';
 
-export const leagues=[['cl','Chile'],['lib','Copa Libertadores'],['sud','Copa Sudamericana'],['pe','Perú'],['ar','Argentina'],['br','Brasil'],['co','Colombia'],['uy','Uruguay'],['ucl','Champions League'],...europeanCountries];
-export const matches=[];
-export const label={scheduled:'Programado',live:'En juego',finished:'Finalizado',postponed:'Aplazado',suspended:'Suspendido',cancelled:'Cancelado',abandoned:'Abandonado',unknown:'Por confirmar'};
-export const name=k=>leagues.find(x=>x[0]===k)?.[1]||k;
-export const img=k=>'assets/images/'+(['lib','sud','ucl'].includes(k)?'leagues/':'flags/')+k+'.svg';
-export const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export const safeLogo=s=>{try{const u=new URL(s);return u.protocol==='https:'&&['media.api-sports.io','img.thesports.com'].includes(u.hostname)?u.href:''}catch{return ''}};
-const countries={Chile:'cl',Argentina:'ar',Brazil:'br',Colombia:'co',Peru:'pe',Uruguay:'uy'};
-const comps={13:'lib',11:'sud',2:'ucl'};
-const statuses={NS:'scheduled',TBD:'unknown','1H':'live',HT:'live','2H':'live',ET:'live',BT:'live',P:'live',LIVE:'live',FT:'finished',AET:'finished',PEN:'finished',AWD:'finished',WO:'finished',PST:'postponed',SUSP:'suspended',INT:'suspended',CANC:'cancelled',ABD:'abandoned'};
+export const leagues = [['cl', 'Chile'], ['lib', 'Copa Libertadores'], ['sud', 'Copa Sudamericana'], ['pe', 'Perú'], ['ar', 'Argentina'], ['br', 'Brasil'], ['co', 'Colombia'], ['uy', 'Uruguay'], ['ucl', 'Champions League'], ...europeanCountries];
+export const matches = [];
+export const label = { scheduled: 'Programado', live: 'En juego', finished: 'Finalizado', postponed: 'Aplazado', suspended: 'Suspendido', cancelled: 'Cancelado', abandoned: 'Abandonado', unknown: 'Por confirmar' };
+export const name = k => leagues.find(x => x[0] === k)?.[1] || k;
+export const img = k => 'assets/images/' + (['lib', 'sud', 'ucl'].includes(k) ? 'leagues/' : 'flags/') + k + '.svg';
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const safeLogo = s => { try { const u = new URL(s); return u.protocol === 'https:' && ['media.api-sports.io', 'img.thesports.com'].includes(u.hostname) ? u.href : '' } catch { return '' } };
+const countries = { Chile: 'cl', Argentina: 'ar', Brazil: 'br', Colombia: 'co', Peru: 'pe', Uruguay: 'uy' };
+const comps = { 13: 'lib', 11: 'sud', 2: 'ucl' };
+const statuses = { NS: 'scheduled', TBD: 'unknown', '1H': 'live', HT: 'live', '2H': 'live', ET: 'live', BT: 'live', P: 'live', LIVE: 'live', FT: 'finished', AET: 'finished', PEN: 'finished', AWD: 'finished', WO: 'finished', PST: 'postponed', SUSP: 'suspended', INT: 'suspended', CANC: 'cancelled', ABD: 'abandoned' };
 
-export function buildManualExtraForecasts(extraMarkets){
-  if(!extraMarkets||typeof extraMarkets!=='object')return [];
-  const out=[];
-  const by=Number(extraMarkets.btts_yes);
-  const bn=Number(extraMarkets.btts_no);
-  if(Number.isFinite(by)&&by>1){
-    out.push({key:'btts_yes',group:'btts',groupName:'Ambos anotan',title:'Sí anotan ambos',factor:by});
-  }
-  if(Number.isFinite(bn)&&bn>1){
-    out.push({key:'btts_no',group:'btts',groupName:'Ambos anotan',title:'No anotan ambos',factor:bn});
-  }
-  const goals=extraMarkets.total_goals;
-  if(goals&&typeof goals==='object'){
-    const lines=Object.keys(goals).sort((a,b)=>Number(a)-Number(b));
-    for(const line of lines){
-      const row=goals[line];
-      if(!row||typeof row!=='object')continue;
-      const ov=Number(row.over);
-      const un=Number(row.under);
-      if(Number.isFinite(ov)&&ov>1){
-        out.push({
-          key:`over_${line}`,
-          group:`goals_${line}`,
-          groupName:`Total de goles ${line}`,
-          title:`Más de ${line} goles`,
-          factor:ov
+export function buildManualExtraForecasts(extraMarkets) {
+    if (!extraMarkets || typeof extraMarkets !== 'object') return [];
+    const out = [];
+    const by = Number(extraMarkets.btts_yes);
+    const bn = Number(extraMarkets.btts_no);
+    if (Number.isFinite(by) && by > 1) {
+        out.push({ key: 'btts_yes', group: 'btts', groupName: 'Ambos anotan', title: 'Sí anotan ambos', factor: by });
+    }
+    if (Number.isFinite(bn) && bn > 1) {
+        out.push({ key: 'btts_no', group: 'btts', groupName: 'Ambos anotan', title: 'No anotan ambos', factor: bn });
+    }
+    const goals = extraMarkets.total_goals;
+    if (goals && typeof goals === 'object') {
+        const lines = Object.keys(goals).sort((a, b) => Number(a) - Number(b));
+        for (const line of lines) {
+            const row = goals[line];
+            if (!row || typeof row !== 'object') continue;
+            const ov = Number(row.over);
+            const un = Number(row.under);
+            if (Number.isFinite(ov) && ov > 1) {
+                out.push({
+                    key: `over_${line}`,
+                    group: `goals_${line}`,
+                    groupName: `Total de goles ${line}`,
+                    title: `Más de ${line} goles`,
+                    factor: ov
+                });
+            }
+            if (Number.isFinite(un) && un > 1) {
+                out.push({
+                    key: `under_${line}`,
+                    group: `goals_${line}`,
+                    groupName: `Total de goles ${line}`,
+                    title: `Menos de ${line} goles`,
+                    factor: un
+                });
+            }
+        }
+    }
+    return out;
+}
+
+export function normalize(row) {
+    const x = row.payload || {}, f = x.fixture || {}, l = x.league || {}, g = x.goals || {}, europe = europeanCompetition(l.id), league = europe?.[0] || comps[l.id] || countries[l.country], date = new Date(row.fixture_date);
+    if (!Number.isSafeInteger(Number(row.fixture_id)) || Number(row.fixture_id) < 1 || !league || !Number.isFinite(+date) || !x.teams?.home?.name || !x.teams?.away?.name) return null;
+    return {
+        source: 'api',
+        calendarOnly: !!europe,
+        id: 'AF-' + row.fixture_id,
+        league,
+        competition: europe?.[2] || String(l.name || name(league)),
+        competitionId: Number(l.id) || 0,
+        competitionLogo: safeLogo(l.logo),
+        homeId: x.teams.home.id,
+        awayId: x.teams.away.id,
+        home: String(x.teams.home.name),
+        away: String(x.teams.away.name),
+        homeLogo: safeLogo(x.teams.home.logo),
+        awayLogo: safeLogo(x.teams.away.logo),
+        status: statuses[f.status?.short] || 'unknown',
+        statusCode: f.status?.short,
+        elapsed: f.status?.elapsed,
+        date,
+        score: Number.isInteger(g.home) && Number.isInteger(g.away) ? `${g.home} – ${g.away}` : '—',
+        updated: row.updated_at,
+        detailsAt: row.details_at,
+        details: row.details || {}
+    };
+}
+
+export function normalizeManual(r) {
+    const date = new Date(r.kickoff);
+    if (r.archived || !leagues.some(x => x[0] === r.country_key) || !Number.isFinite(+date)) return null;
+    const rawFactors = [r.reference_home, r.reference_draw, r.reference_away];
+    const validCount = rawFactors.filter(v => v != null && Number.isFinite(Number(v)) && Number(v) > 1).length;
+    const hasOdds = validCount >= 2;
+    const maxStake = r.max_stake_per_user_clp != null && Number.isFinite(Number(r.max_stake_per_user_clp)) && Number(r.max_stake_per_user_clp) > 0
+        ? Number(r.max_stake_per_user_clp)
+        : null;
+    return {
+        source: 'manual',
+        id: 'MAN-' + r.id,
+        rawManualId: String(r.id),
+        league: r.country_key,
+        competition: r.competition,
+        competitionId: 'manual-' + r.country_key + '-' + r.competition,
+        home: r.home,
+        away: r.away,
+        status: r.status,
+        date,
+        score: r.home_score != null && r.away_score != null ? `${r.home_score} – ${r.away_score}` : '—',
+        elapsed: r.minute,
+        updated: r.updated_at,
+        detailsAt: r.updated_at,
+        details: {},
+        references: hasOdds ? rawFactors.map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null)) : null,
+        maxStakePerUserClp: maxStake
+    };
+}
+
+export let feedError = null;
+export let secondaryStatus = null;
+export let secondaryDateStatus = null;
+
+function mergeOddsRows(rows) {
+    const byKey = new Map();
+    for (const row of rows || []) {
+        const numId = Number(row.fixture_id);
+        if (!Number.isFinite(numId)) continue;
+        const prev = byKey.get(numId);
+        if (!prev) {
+            byKey.set(numId, {
+                ...row,
+                extra_markets: { ...(row.extra_markets || {}) }
+            });
+        } else if (Number(row.bookmaker_id) === 999) {
+            byKey.set(numId, {
+                ...prev,
+                ...row,
+                home: row.home ?? prev.home,
+                draw: row.draw ?? prev.draw,
+                away: row.away ?? prev.away,
+                extra_markets: {
+                    ...(prev.extra_markets || {}),
+                    ...(row.extra_markets || {})
+                }
+            });
+        } else if (Number(prev.bookmaker_id) === 999) {
+            prev.extra_markets = {
+                ...(row.extra_markets || {}),
+                ...(prev.extra_markets || {})
+            };
+        } else if (Date.parse(row.provider_updated_at || 0) >= Date.parse(prev.provider_updated_at || 0)) {
+            byKey.set(numId, {
+                ...prev,
+                ...row,
+                extra_markets: {
+                    ...(prev.extra_markets || {}),
+                    ...(row.extra_markets || {})
+                }
+            });
+        }
+    }
+    return byKey;
+}
+
+function pairKey(a, b) {
+    const normTeam = s => String(s || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .split('/')[0]
+        .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g, ' ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+    const x = normTeam(a);
+    const y = normTeam(b);
+    return [x, y].sort().join('__');
+}
+
+function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
+    const oddsByPair = new Map();
+    for (const m of api) {
+        const numId = Number(String(m.id || '').replace(/^AF-/, ''));
+        const q = mergedOddsById.get(numId);
+        if (!q) continue;
+        const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
+        if (qVals.filter(Boolean).length < 2) continue;
+        const key = pairKey(m.home, m.away);
+        if (!key) continue;
+        const list = oddsByPair.get(key) || [];
+        list.push({
+            dateMs: +new Date(m.date),
+            quotes: qVals,
+            quoteAt: q.provider_updated_at,
+            bookmaker: q.bookmaker_name,
+            extraMarkets: q.extra_markets && Object.keys(q.extra_markets).length ? q.extra_markets : null
         });
-      }
-      if(Number.isFinite(un)&&un>1){
-        out.push({
-          key:`under_${line}`,
-          group:`goals_${line}`,
-          groupName:`Total de goles ${line}`,
-          title:`Menos de ${line} goles`,
-          factor:un
-        });
-      }
+        oddsByPair.set(key, list);
     }
-  }
-  return out;
-}
 
-export function normalize(row){
-  const x=row.payload||{},f=x.fixture||{},l=x.league||{},g=x.goals||{},europe=europeanCompetition(l.id),league=europe?.[0]||comps[l.id]||countries[l.country],date=new Date(row.fixture_date);
-  if(!Number.isSafeInteger(Number(row.fixture_id))||Number(row.fixture_id)<1||!league||!Number.isFinite(+date)||!x.teams?.home?.name||!x.teams?.away?.name)return null;
-  return {
-    source:'api',
-    calendarOnly:!!europe,
-    id:'AF-'+row.fixture_id,
-    league,
-    competition:europe?.[2]||String(l.name||name(league)),
-    competitionId:Number(l.id)||0,
-    competitionLogo:safeLogo(l.logo),
-    homeId:x.teams.home.id,
-    awayId:x.teams.away.id,
-    home:String(x.teams.home.name),
-    away:String(x.teams.away.name),
-    homeLogo:safeLogo(x.teams.home.logo),
-    awayLogo:safeLogo(x.teams.away.logo),
-    status:statuses[f.status?.short]||'unknown',
-    statusCode:f.status?.short,
-    elapsed:f.status?.elapsed,
-    date,
-    score:Number.isInteger(g.home)&&Number.isInteger(g.away)?`${g.home} – ${g.away}`:'—',
-    updated:row.updated_at,
-    detailsAt:row.details_at,
-    details:row.details||{}
-  };
-}
-
-export function normalizeManual(r){
-  const date=new Date(r.kickoff);
-  if(r.archived||!leagues.some(x=>x[0]===r.country_key)||!Number.isFinite(+date))return null;
-  const rawFactors=[r.reference_home,r.reference_draw,r.reference_away];
-  const validCount=rawFactors.filter(v=>v!=null&&Number.isFinite(Number(v))&&Number(v)>1).length;
-  const hasOdds=validCount>=2;
-  const maxStake=r.max_stake_per_user_clp!=null&&Number.isFinite(Number(r.max_stake_per_user_clp))&&Number(r.max_stake_per_user_clp)>0
-    ?Number(r.max_stake_per_user_clp)
-    :null;
-  return {
-    source:'manual',
-    id:'MAN-'+r.id,
-    rawManualId:String(r.id),
-    league:r.country_key,
-    competition:r.competition,
-    competitionId:'manual-'+r.country_key+'-'+r.competition,
-    home:r.home,
-    away:r.away,
-    status:r.status,
-    date,
-    score:r.home_score!=null&&r.away_score!=null?`${r.home_score} – ${r.away_score}`:'—',
-    elapsed:r.minute,
-    updated:r.updated_at,
-    detailsAt:r.updated_at,
-    details:{},
-    references:hasOdds?rawFactors.map(v=>(v!=null&&Number.isFinite(Number(v))&&Number(v)>1?Number(v):null)):null,
-    maxStakePerUserClp:maxStake
-  };
-}
-
-export let feedError=null;
-export let secondaryStatus=null;
-export let secondaryDateStatus=null;
-
-function mergeOddsRows(rows){
-  const byKey=new Map();
-  for(const row of rows||[]){
-    const numId=Number(row.fixture_id);
-    if(!Number.isFinite(numId))continue;
-    const prev=byKey.get(numId);
-    if(!prev){
-      byKey.set(numId,{
-        ...row,
-        extra_markets:{...(row.extra_markets||{})}
-      });
-    }else if(Number(row.bookmaker_id)===999){
-      byKey.set(numId,{
-        ...prev,
-        ...row,
-        home:row.home??prev.home,
-        draw:row.draw??prev.draw,
-        away:row.away??prev.away,
-        extra_markets:{
-          ...(prev.extra_markets||{}),
-          ...(row.extra_markets||{})
+    for (const m of merged) {
+        if (m.quotes || !String(m.id || '').startsWith('SS-')) continue;
+        const key = pairKey(m.home, m.away);
+        const candidates = oddsByPair.get(key) || [];
+        const mTime = +new Date(m.date);
+        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 3 * 3600 * 1000);
+        if (found) {
+            m.quotes = found.quotes;
+            m.quoteAt = found.quoteAt;
+            m.bookmaker = found.bookmaker;
+            if (found.extraMarkets) {
+                m.extraMarkets = found.extraMarkets;
+                m.manualExtraForecasts = buildManualExtraForecasts(found.extraMarkets);
+            }
         }
-      });
-    }else if(Number(prev.bookmaker_id)===999){
-      prev.extra_markets={
-        ...(row.extra_markets||{}),
-        ...(prev.extra_markets||{})
-      };
-    }else if(Date.parse(row.provider_updated_at||0)>=Date.parse(prev.provider_updated_at||0)){
-      byKey.set(numId,{
-        ...prev,
-        ...row,
-        extra_markets:{
-          ...(prev.extra_markets||{}),
-          ...(row.extra_markets||{})
-        }
-      });
     }
-  }
-  return byKey;
 }
 
-function pairKey(a,b){
-  const normTeam=s=>String(s||'')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'')
-    .toLowerCase()
-    .split('/')[0]
-    .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g,' ')
-    .replace(/[^a-z0-9]+/g,' ')
-    .trim();
-  const x=normTeam(a);
-  const y=normTeam(b);
-  return [x,y].sort().join('__');
+export async function loadSports() {
+    try {
+        const result = [];
+        const now = Date.now();
+        const boundary = new Date(now).toISOString();
+        for (const [from, to, future] of [[boundary, new Date(now + 8 * 86400000).toISOString(), true], [new Date(now - 30 * 86400000).toISOString(), boundary, false]]) {
+            for (let offset = 0; offset < 3000; offset += 500) {
+                let q = client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
+                q = future ? q.lte('fixture_date', to) : q.lt('fixture_date', to);
+                const { data, error } = await q.order('fixture_date', { ascending: future }).order('fixture_id').range(offset, offset + 499);
+                if (error) throw error;
+                result.push(...data);
+                if (data.length < 500) break;
+            }
+        }
+        const api = result.map(normalize).filter(Boolean);
+        const allOddsRows = [];
+        const oddsIds = api.filter(m => m.status === 'scheduled' && +m.date > Date.now()).map(m => Number(m.id.slice(3)));
+        for (let offset = 0; offset < oddsIds.length; offset += 50) {
+            const q = await client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', oddsIds.slice(offset, offset + 50));
+            if (q.error) { console.warn('Cuotas del proveedor no disponibles', q.error); continue; }
+            allOddsRows.push(...(q.data || []));
+        }
+
+        let manualRows = [];
+        try {
+            const { data: mData, error: mErr } = await client
+                .from('atl_manual_fixtures')
+                .select('id,country_key,competition,home,away,kickoff,status,home_score,away_score,minute,reference_home,reference_draw,reference_away,max_stake_per_user_clp,archived,updated_at')
+                .eq('archived', false);
+            if (mErr) throw mErr;
+            manualRows = (mData || []).map(normalizeManual).filter(Boolean);
+        } catch (e) { console.warn('Encuentros manuales no disponibles', e); }
+
+        const manualById = new Map(manualRows.map(m => [m.id, m]));
+        try {
+            const { data: allManualOdds, error: moErr } = await client
+                .from('atl_sports_odds')
+                .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
+                .eq('bookmaker_id', 999);
+            if (!moErr && Array.isArray(allManualOdds)) {
+                allOddsRows.push(...allManualOdds);
+            }
+        } catch (e) { console.warn('Cuotas manuales adicionales no disponibles', e); }
+
+        const mergedOddsById = mergeOddsRows(allOddsRows);
+
+        for (const m of api) {
+            const numId = Number(m.id.slice(3));
+            const q = mergedOddsById.get(numId);
+            if (q) {
+                const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
+                if (qVals.filter(Boolean).length >= 2) {
+                    m.quotes = qVals;
+                    m.quoteAt = q.provider_updated_at;
+                    m.bookmaker = q.bookmaker_name;
+                }
+                if (q.extra_markets && Object.keys(q.extra_markets).length) {
+                    m.extraMarkets = q.extra_markets;
+                    m.manualExtraForecasts = buildManualExtraForecasts(q.extra_markets);
+                }
+            }
+        }
+
+        try {
+            const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
+            const byId = new Map();
+            for (let i = 0; i < future.length; i += 50) {
+                const ids = future.slice(i, i + 50).map(m => Number(m.id.slice(3)));
+                const { data, error } = await client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids);
+                if (error) throw error;
+                for (const row of data || []) { const key = 'AF-' + row.fixture_id; const a = byId.get(key) || []; a.push(row); byId.set(key, a); }
+            }
+            for (const m of future) m.serverFallback = byId.get(m.id) || [];
+        } catch (e) { console.warn('Cuotas complementarias del servidor no disponibles', e); }
+        const active = api.filter(m => !m.calendarOnly && m.status === 'scheduled' && +m.date > Date.now());
+        const extraRows = new Map();
+        try {
+            for (let i = 0; i < active.length; i += 50) {
+                const ids = active.slice(i, i + 50).map(m => Number(m.id.slice(3)));
+                const q = await client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id', ids);
+                if (q.error) throw q.error;
+                for (const row of q.data || []) extraRows.set('AF-' + row.fixture_id, row);
+            }
+        } catch (e) { console.warn('Referencias adicionales no disponibles', e); }
+        for (const m of active) { const row = extraRows.get(m.id); if (row) { m.extraAt = row.provider_updated_at; m.extraForecasts = extraForecasts(row, m); } }
+        try {
+            const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
+            const byId = new Map();
+            for (let i = 0; i < future.length; i += 50) {
+                const ids = future.slice(i, i + 50).map(m => Number(m.id.slice(3)));
+                const { data, error } = await client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids);
+                if (error) throw error;
+                for (const row of data || []) { const key = 'AF-' + row.fixture_id; const a = byId.get(key) || []; a.push(row); byId.set(key, a); }
+            }
+            for (const m of future) m.serverExtra = byId.get(m.id) || [];
+        } catch (e) { console.warn('Mercados complementarios del servidor no disponibles', e); }
+
+        for (const m of manualRows) {
+            for (const [numKey, qRow] of mergedOddsById.entries()) {
+                if (String(numKey) === String(m.rawManualId) || m.id.endsWith('-' + numKey)) {
+                    const qVals = [qRow.home, qRow.draw, qRow.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
+                    if (qVals.filter(Boolean).length >= 2) {
+                        m.manualQuotes = qVals;
+                        m.references = qVals;
+                    }
+                    if (qRow.extra_markets && Object.keys(qRow.extra_markets).length) {
+                        m.extraMarkets = qRow.extra_markets;
+                        m.manualExtraForecasts = buildManualExtraForecasts(qRow.extra_markets);
+                    }
+                }
+            }
+            if (!m.manualQuotes && Array.isArray(m.references)) {
+                m.manualQuotes = m.references;
+            }
+        }
+
+        const secondary = await supplementaryScores();
+        secondaryStatus = secondary.status;
+        secondaryDateStatus = secondary.dated;
+        const merged = combineSports(api, secondary.rows);
+        attachOddsToSecondaryMatches(merged, api, mergedOddsById);
+        const existingIds = new Set(merged.map(x => x.id));
+        for (const m of manualRows) {
+            const matchExisting = merged.find(x => x.id === m.id || manualById.get(x.id)?.id === m.id);
+            if (matchExisting) {
+                if (m.manualQuotes) matchExisting.manualQuotes = m.manualQuotes;
+                if (m.manualExtraForecasts) matchExisting.manualExtraForecasts = m.manualExtraForecasts;
+                if (m.extraMarkets) matchExisting.extraMarkets = m.extraMarkets;
+            } else if (!existingIds.has(m.id)) {
+                merged.push(m);
+            }
+        }
+        for (const m of merged) { if (m.source === 'sportscore' || m.secondaryLive) m.updated = secondary.at ? new Date(secondary.at).toISOString() : null; }
+        for (const m of merged) m.status = visibleStatus(m);
+        merged.sort((a, b) => a.date - b.date);
+        matches.splice(0, matches.length, ...merged);
+        feedError = null;
+        return true;
+    } catch (e) {
+        feedError = 'No se pudo consultar la fuente deportiva.';
+        console.warn('Fuente deportiva no disponible', e);
+        return false;
+    }
 }
 
-function attachOddsToSecondaryMatches(merged,api,mergedOddsById){
-  const oddsByPair=new Map();
-  for(const m of api){
-    const numId=Number(String(m.id||'').replace(/^AF-/,''));
-    const q=mergedOddsById.get(numId);
-    if(!q)continue;
-    const qVals=[q.home,q.draw,q.away].map(v=>(v!=null&&Number.isFinite(Number(v))&&Number(v)>1?Number(v):null));
-    if(qVals.filter(Boolean).length<2)continue;
-    const key=pairKey(m.home,m.away);
-    if(!key)continue;
-    const list=oddsByPair.get(key)||[];
-    list.push({
-      dateMs:+new Date(m.date),
-      quotes:qVals,
-      quoteAt:q.provider_updated_at,
-      bookmaker:q.bookmaker_name,
-      extraMarkets:q.extra_markets&&Object.keys(q.extra_markets).length?q.extra_markets:null
-    });
-    oddsByPair.set(key,list);
-  }
-
-  for(const m of merged){
-    if(m.quotes||!String(m.id||'').startsWith('SS-'))continue;
-    const key=pairKey(m.home,m.away);
-    const candidates=oddsByPair.get(key)||[];
-    const mTime=+new Date(m.date);
-    const found=candidates.find(c=>!Number.isFinite(mTime)||!Number.isFinite(c.dateMs)||Math.abs(mTime-c.dateMs)<=3*3600*1000);
-    if(found){
-      m.quotes=found.quotes;
-      m.quoteAt=found.quoteAt;
-      m.bookmaker=found.bookmaker;
-      if(found.extraMarkets){
-        m.extraMarkets=found.extraMarkets;
-        m.manualExtraForecasts=buildManualExtraForecasts(found.extraMarkets);
-      }
-    }
-  }
+export function detailContent(m, tab = 'Resumen') {
+    if (!m) return '<p>Encuentro no disponible.</p>';
+    const events = Array.isArray(m.details?.events) ? m.details.events : [], lineups = Array.isArray(m.details?.lineups) ? m.details.lineups : [];
+    const eventNames = { 'Normal Goal': 'Gol', 'Own Goal': 'Autogol', 'Penalty': 'Penal', 'Missed Penalty': 'Penal fallado', 'Yellow Card': 'Tarjeta amarilla', 'Red Card': 'Tarjeta roja', 'Second Yellow card': 'Segunda amarilla', 'Substitution 1': 'Sustitución' };
+    const translatedEvent = e => eventNames[e.detail] || ({ Goal: 'Gol', Card: 'Tarjeta', subst: 'Sustitución', Var: 'VAR' })[e.type] || 'Evento registrado';
+    const timestamp = m.detailsAt ? new Date(m.detailsAt).toLocaleString('es-CL', { timeZone: 'America/Santiago' }) : 'Sin información detallada importada';
+    const foot = `<p class="feed-note">Última consulta de detalles: ${esc(timestamp)}.</p>${m.secondaryDetailsAt ? `<p class="feed-note">Datos complementarios: <a href="https://sportscore.com/" rel="dofollow">SportScore</a> · ${esc(new Date(m.secondaryDetailsAt).toLocaleString('es-CL', { timeZone: 'America/Santiago' }))}</p>` : ''}`;
+    if (tab === 'Estadísticas') return renderTeamStats(m, foot);
+    if (tab === 'Eventos') return `<h3>Eventos registrados</h3>${events.length ? events.map(e => `<div class="sportevent"><b>${esc(e.time?.elapsed ?? '—')}${e.time?.extra ? '+' + esc(e.time.extra) : ''}′</b><div><strong>${esc(({ Goal: 'Gol', Card: 'Tarjeta', subst: 'Sustitución', Var: 'VAR' })[e.type] || e.type)}</strong><small>${esc(e.team?.name)} · ${esc(e.player?.name)}${e.assist?.name ? ' / ' + esc(e.assist.name) : ''} · ${esc(translatedEvent(e))}</small></div></div>`).join('') : '<p>No hay eventos publicados.</p>'}${m.status === 'finished' ? `<div class="sportevent sport-end"><b>FT</b><div><strong>Partido finalizado</strong><small>Marcador final registrado: ${esc(m.score)}</small></div></div>` : ''}${foot}`;
+    if (tab === 'Alineaciones') return `<h3>Alineaciones</h3><div class="lineups">${lineups.map(renderLineup).join('') || '<p>Alineaciones no disponibles.</p>'}</div>${foot}`;
+    if (m.secondaryFinal) return `<div class="sport-final"><b>Resultado informado por SportScore</b><strong>${esc(m.secondaryFinal.score)}</strong><small>Pendiente de confirmación del registro principal.</small></div>${foot}`;
+    if (m.status === 'finished') return `<div class="sport-final"><b>Partido finalizado</b><strong>${esc(m.score)}</strong><small>Consulta los eventos y estadísticas disponibles.</small></div>${foot}`;
+    if (m.status === 'scheduled') return `<div class="sport-final"><b>Partido programado</b><small>Inicio previsto: ${esc(new Date(m.date).toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour: '2-digit', minute: '2-digit' }))} · Chile</small></div>${foot}`;
+    const last = [...events].sort((a, b) => (Number(a.time?.elapsed || 0) * 100 + Number(a.time?.extra || 0)) - (Number(b.time?.elapsed || 0) * 100 + Number(b.time?.extra || 0))).at(-1);
+    return `<div class="sport-pitch"><svg viewBox="0 0 320 170" aria-hidden="true"><rect x="5" y="5" width="310" height="160" rx="2"/><path d="M160 5V165M5 38H56V132H5M315 38H264V132H315M5 65H23V105H5M315 65H297V105H315"/><circle cx="160" cy="85" r="23"/></svg><div><b>${esc(label[m.status])}${m.elapsed != null ? ' · ' + esc(m.elapsed) + '′' : ''}</b><span>${last ? esc(last.time?.elapsed ?? '—') + '′ · ' + esc(last.team?.name) + ' · ' + esc(translatedEvent(last)) : 'Sin eventos disponibles'}</span></div></div><p class="feed-note">Último evento recibido · sin seguimiento posicional.</p>${foot}`;
 }
 
-export async function loadSports(){
-  try{
-    const result=[];
-    const now=Date.now();
-    const boundary=new Date(now).toISOString();
-    for(const [from,to,future] of [[boundary,new Date(now+8*86400000).toISOString(),true],[new Date(now-30*86400000).toISOString(),boundary,false]]){
-      for(let offset=0;offset<3000;offset+=500){
-        let q=client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date',from);
-        q=future?q.lte('fixture_date',to):q.lt('fixture_date',to);
-        const {data,error}=await q.order('fixture_date',{ascending:future}).order('fixture_id').range(offset,offset+499);
-        if(error)throw error;
-        result.push(...data);
-        if(data.length<500)break;
-      }
+export function renderTeamStats(m, foot = '') {
+    const stats = Array.isArray(m.details?.statistics) ? m.details.statistics : [];
+    const team = id => stats.find(s => s.team?.id != null && id != null && String(s.team.id) === String(id));
+    const home = team(m.homeId), away = team(m.awayId);
+    const values = t => new Map((Array.isArray(t?.statistics) ? t.statistics : []).filter(x => x && typeof x.type === 'string').map(x => [x.type, x.value]));
+    const a = values(home), b = values(away), has = k => a.get(k) != null || b.get(k) != null;
+    const groups = [['Rendimiento', [['Ball Possession', 'Posesión'], ['Total passes', 'Pases totales'], ['Passes accurate', 'Pases precisos'], ['Passes %', 'Precisión de pases'], ['expected_goals', 'Goles esperados (xG)']]], ['Ataque', [['Attacks', 'Ataques'], ['Dangerous Attacks', 'Ataques peligrosos'], ['Total Shots', 'Tiros totales'], ['Shots on Goal', 'Tiros al arco'], ['Shots off Goal', 'Tiros desviados'], ['Blocked Shots', 'Tiros bloqueados'], ['Shots insidebox', 'Tiros dentro del área'], ['Shots outsidebox', 'Tiros fuera del área'], ['Corner Kicks', 'Córners'], ['Offsides', 'Fuera de juego']]], ['Defensa y disciplina', [['Goalkeeper Saves', 'Atajadas'], ['Fouls', 'Faltas'], ['Yellow Cards', 'Tarjetas amarillas'], ['Red Cards', 'Tarjetas rojas']]]];
+    const num = v => typeof v === 'number' ? v : typeof v === 'string' && /^\d+(?:\.\d+)?%?$/.test(v.trim()) ? parseFloat(v) : NaN;
+    const row = (k, label) => { const v = a.get(k), w = b.get(k), n = num(v), z = num(w), valid = Number.isFinite(n) && Number.isFinite(z) && n >= 0 && z >= 0; const percentage = k === 'Ball Possession' || k === 'Passes %'; const l = valid ? (percentage ? Math.min(n, 100) : n + z ? 100 * n / (n + z) : 0) : 0, r = valid ? (percentage ? Math.min(z, 100) : n + z ? 100 * z / (n + z) : 0) : 0; return `<div class="stats34-row"><div class="stats34-label"><b>${esc(v ?? '—')}</b><span>${esc(label)}</span><b>${esc(w ?? '—')}</b></div>${valid ? `<div class="stats34-bars" aria-hidden="true"><span><i style="width:${l}%"></i></span><span><i style="width:${r}%"></i></span></div>` : ''}</div>` };
+    const top = [['Shots on Goal', 'Al arco'], ['Total Shots', 'Tiros'], ['Corner Kicks', 'Córners'], ['Yellow Cards', 'Amarillas'], ['Red Cards', 'Rojas']].filter(([k]) => has(k));
+    const any = groups.some(([, keys]) => keys.some(([k]) => has(k)));
+    const heading = `<h3>Estadísticas del equipo</h3><div class="stats34-teams"><b>${esc(m.home)}</b><b>${esc(m.away)}</b></div>`;
+    if (!any) return `${heading}<div class="stats34-empty"><strong>${!m.detailsAt ? 'Detalles pendientes de consulta' : 'Sin estadísticas recibidas'}</strong><p>${!m.detailsAt ? 'Todavía no se han importado los detalles del encuentro.' : m.status === 'scheduled' ? 'El partido aún no ha comenzado.' : 'La última consulta no contiene estadísticas utilizables. La cobertura depende del proveedor.'}</p></div>${foot}`;
+    const overview = top.length ? `<div class="stats34-overview">${top.map(([k, label]) => `<div><small>${esc(label)}</small><strong>${esc(a.get(k) ?? '—')} <span>·</span> ${esc(b.get(k) ?? '—')}</strong></div>`).join('')}</div>` : '';
+    return `<div class="stats34">${heading}${overview}${groups.map(([title, keys]) => { const rows = keys.filter(([k]) => has(k)); return rows.length ? `<section><h4>${title}</h4>${rows.map(([k, label]) => row(k, label)).join('')}</section>` : '' }).join('')}${foot}<p class="feed-note">— indica un dato no recibido. No se estiman estadísticas.</p></div>`;
+}
+
+export async function enrichSports(m) {
+    const result = await sportsDetail(m);
+    const current = matches.find(x => x.id === m.id);
+    if (current !== m) return false;
+    if (!result) { m.ssReferences = { failed: true, receivedAt: Date.now() }; return true; }
+    m.ssReferences = result.references;
+    if (canShowSecondaryFinal(m, result.final, result.at)) m.secondaryFinal = result.final;
+    if (canUseLive(m, result.live, result.at)) { m.score = result.live.score; m.elapsed = result.live.elapsed; m.status = 'live'; m.secondaryLive = true; m.updated = new Date(result.at).toISOString(); }
+    const old = m.details || {}, next = { ...old };
+    let changed = false;
+    const paired = mergePairedStats(old.statistics, result.details.statistics, m.homeId ?? m.id + '-home', m.awayId ?? m.id + '-away');
+    if (paired.changed) { next.statistics = paired.statistics; changed = true; }
+    for (const k of ['events', 'lineups']) {
+        const provided = result.details[k];
+        if (provided.length && (!Array.isArray(old[k]) || !old[k].length || m.secondaryFields?.includes(k))) { next[k] = provided; changed = true; (m.secondaryFields ??= []); if (!m.secondaryFields.includes(k)) m.secondaryFields.push(k); }
     }
-    const api=result.map(normalize).filter(Boolean);
-    const allOddsRows=[];
-    const oddsIds=api.filter(m=>m.status==='scheduled'&&+m.date>Date.now()).map(m=>Number(m.id.slice(3)));
-    for(let offset=0;offset<oddsIds.length;offset+=50){
-      const q=await client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id',oddsIds.slice(offset,offset+50));
-      if(q.error){console.warn('Cuotas del proveedor no disponibles',q.error);continue;}
-      allOddsRows.push(...(q.data||[]));
-    }
-
-    let manualRows=[];
-    try{
-      const {data:mData,error:mErr}=await client
-        .from('atl_manual_fixtures')
-        .select('id,country_key,competition,home,away,kickoff,status,home_score,away_score,minute,reference_home,reference_draw,reference_away,max_stake_per_user_clp,archived,updated_at')
-        .eq('archived',false);
-      if(mErr)throw mErr;
-      manualRows=(mData||[]).map(normalizeManual).filter(Boolean);
-    }catch(e){console.warn('Encuentros manuales no disponibles',e);}
-
-    const manualById=new Map(manualRows.map(m=>[m.id,m]));
-    try{
-      const {data:allManualOdds,error:moErr}=await client
-        .from('atl_sports_odds')
-        .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
-        .eq('bookmaker_id',999);
-      if(!moErr&&Array.isArray(allManualOdds)){
-        allOddsRows.push(...allManualOdds);
-      }
-    }catch(e){console.warn('Cuotas manuales adicionales no disponibles',e);}
-
-    const mergedOddsById=mergeOddsRows(allOddsRows);
-
-    for(const m of api){
-      const numId=Number(m.id.slice(3));
-      const q=mergedOddsById.get(numId);
-      if(q){
-        const qVals=[q.home,q.draw,q.away].map(v=>(v!=null&&Number.isFinite(Number(v))&&Number(v)>1?Number(v):null));
-        if(qVals.filter(Boolean).length>=2){
-          m.quotes=qVals;
-          m.quoteAt=q.provider_updated_at;
-          m.bookmaker=q.bookmaker_name;
-        }
-        if(q.extra_markets&&Object.keys(q.extra_markets).length){
-          m.extraMarkets=q.extra_markets;
-          m.manualExtraForecasts=buildManualExtraForecasts(q.extra_markets);
-        }
-      }
-    }
-
-    try{
-      const future=api.filter(m=>m.status==='scheduled'&&+m.date>Date.now());
-      const byId=new Map();
-      for(let i=0;i<future.length;i+=50){
-        const ids=future.slice(i,i+50).map(m=>Number(m.id.slice(3)));
-        const {data,error}=await client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id',ids);
-        if(error)throw error;
-        for(const row of data||[]){const key='AF-'+row.fixture_id;const a=byId.get(key)||[];a.push(row);byId.set(key,a);}
-      }
-      for(const m of future)m.serverFallback=byId.get(m.id)||[];
-    }catch(e){console.warn('Cuotas complementarias del servidor no disponibles',e);}
-    const active=api.filter(m=>!m.calendarOnly&&m.status==='scheduled'&&+m.date>Date.now());
-    const extraRows=new Map();
-    try{
-      for(let i=0;i<active.length;i+=50){
-        const ids=active.slice(i,i+50).map(m=>Number(m.id.slice(3)));
-        const q=await client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id',ids);
-        if(q.error)throw q.error;
-        for(const row of q.data||[])extraRows.set('AF-'+row.fixture_id,row);
-      }
-    }catch(e){console.warn('Referencias adicionales no disponibles',e);}
-    for(const m of active){const row=extraRows.get(m.id);if(row){m.extraAt=row.provider_updated_at;m.extraForecasts=extraForecasts(row,m);}}
-    try{
-      const future=api.filter(m=>m.status==='scheduled'&&+m.date>Date.now());
-      const byId=new Map();
-      for(let i=0;i<future.length;i+=50){
-        const ids=future.slice(i,i+50).map(m=>Number(m.id.slice(3)));
-        const {data,error}=await client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id',ids);
-        if(error)throw error;
-        for(const row of data||[]){const key='AF-'+row.fixture_id;const a=byId.get(key)||[];a.push(row);byId.set(key,a);}
-      }
-      for(const m of future)m.serverExtra=byId.get(m.id)||[];
-    }catch(e){console.warn('Mercados complementarios del servidor no disponibles',e);}
-
-    for(const m of manualRows){
-      for(const [numKey,qRow] of mergedOddsById.entries()){
-        if(String(numKey)===String(m.rawManualId)||m.id.endsWith('-'+numKey)){
-          const qVals=[qRow.home,qRow.draw,qRow.away].map(v=>(v!=null&&Number.isFinite(Number(v))&&Number(v)>1?Number(v):null));
-          if(qVals.filter(Boolean).length>=2){
-            m.manualQuotes=qVals;
-            m.references=qVals;
-          }
-          if(qRow.extra_markets&&Object.keys(qRow.extra_markets).length){
-            m.extraMarkets=qRow.extra_markets;
-            m.manualExtraForecasts=buildManualExtraForecasts(qRow.extra_markets);
-          }
-        }
-      }
-      if(!m.manualQuotes&&Array.isArray(m.references)){
-        m.manualQuotes=m.references;
-      }
-    }
-
-    const secondary=await supplementaryScores();
-    secondaryStatus=secondary.status;
-    secondaryDateStatus=secondary.dated;
-    const merged=combineSports(api,secondary.rows);
-    attachOddsToSecondaryMatches(merged,api,mergedOddsById);
-    const existingIds=new Set(merged.map(x=>x.id));
-    for(const m of manualRows){
-      const matchExisting=merged.find(x=>x.id===m.id||manualById.get(x.id)?.id===m.id);
-      if(matchExisting){
-        if(m.manualQuotes)matchExisting.manualQuotes=m.manualQuotes;
-        if(m.manualExtraForecasts)matchExisting.manualExtraForecasts=m.manualExtraForecasts;
-        if(m.extraMarkets)matchExisting.extraMarkets=m.extraMarkets;
-      }else if(!existingIds.has(m.id)){
-        merged.push(m);
-      }
-    }
-    for(const m of merged){if(m.source==='sportscore'||m.secondaryLive)m.updated=secondary.at?new Date(secondary.at).toISOString():null;}
-    for(const m of merged)m.status=visibleStatus(m);
-    merged.sort((a,b)=>a.date-b.date);
-    matches.splice(0,matches.length,...merged);
-    feedError=null;
+    if (changed) { m.homeId ??= m.id + '-home'; m.awayId ??= m.id + '-away'; m.details = next; m.secondaryDetailsAt = new Date(result.at).toISOString(); }
     return true;
-  }catch(e){
-    feedError='No se pudo consultar la fuente deportiva.';
-    console.warn('Fuente deportiva no disponible',e);
-    return false;
-  }
 }
 
-export function detailContent(m,tab='Resumen'){
-  if(!m)return '<p>Encuentro no disponible.</p>';
-  const events=Array.isArray(m.details?.events)?m.details.events:[],lineups=Array.isArray(m.details?.lineups)?m.details.lineups:[];
-  const eventNames={'Normal Goal':'Gol','Own Goal':'Autogol','Penalty':'Penal','Missed Penalty':'Penal fallado','Yellow Card':'Tarjeta amarilla','Red Card':'Tarjeta roja','Second Yellow card':'Segunda amarilla','Substitution 1':'Sustitución'};
-  const translatedEvent=e=>eventNames[e.detail]||({Goal:'Gol',Card:'Tarjeta',subst:'Sustitución',Var:'VAR'})[e.type]||'Evento registrado';
-  const timestamp=m.detailsAt?new Date(m.detailsAt).toLocaleString('es-CL',{timeZone:'America/Santiago'}):'Sin información detallada importada';
-  const foot=`<p class="feed-note">Última consulta de detalles: ${esc(timestamp)}.</p>${m.secondaryDetailsAt?`<p class="feed-note">Datos complementarios: <a href="https://sportscore.com/" rel="dofollow">SportScore</a> · ${esc(new Date(m.secondaryDetailsAt).toLocaleString('es-CL',{timeZone:'America/Santiago'}))}</p>`:''}`;
-  if(tab==='Estadísticas')return renderTeamStats(m,foot);
-  if(tab==='Eventos')return `<h3>Eventos registrados</h3>${events.length?events.map(e=>`<div class="sportevent"><b>${esc(e.time?.elapsed??'—')}${e.time?.extra?'+'+esc(e.time.extra):''}′</b><div><strong>${esc(({Goal:'Gol',Card:'Tarjeta',subst:'Sustitución',Var:'VAR'})[e.type]||e.type)}</strong><small>${esc(e.team?.name)} · ${esc(e.player?.name)}${e.assist?.name?' / '+esc(e.assist.name):''} · ${esc(translatedEvent(e))}</small></div></div>`).join(''):'<p>No hay eventos publicados.</p>'}${m.status==='finished'?`<div class="sportevent sport-end"><b>FT</b><div><strong>Partido finalizado</strong><small>Marcador final registrado: ${esc(m.score)}</small></div></div>`:''}${foot}`;
-  if(tab==='Alineaciones')return `<h3>Alineaciones</h3><div class="lineups">${lineups.map(renderLineup).join('')||'<p>Alineaciones no disponibles.</p>'}</div>${foot}`;
-  if(m.secondaryFinal)return `<div class="sport-final"><b>Resultado informado por SportScore</b><strong>${esc(m.secondaryFinal.score)}</strong><small>Pendiente de confirmación del registro principal.</small></div>${foot}`;
-  if(m.status==='finished')return `<div class="sport-final"><b>Partido finalizado</b><strong>${esc(m.score)}</strong><small>Consulta los eventos y estadísticas disponibles.</small></div>${foot}`;
-  if(m.status==='scheduled')return `<div class="sport-final"><b>Partido programado</b><small>Inicio previsto: ${esc(new Date(m.date).toLocaleTimeString('es-CL',{timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit'}))} · Chile</small></div>${foot}`;
-  const last=[...events].sort((a,b)=>(Number(a.time?.elapsed||0)*100+Number(a.time?.extra||0))-(Number(b.time?.elapsed||0)*100+Number(b.time?.extra||0))).at(-1);
-  return `<div class="sport-pitch"><svg viewBox="0 0 320 170" aria-hidden="true"><rect x="5" y="5" width="310" height="160" rx="2"/><path d="M160 5V165M5 38H56V132H5M315 38H264V132H315M5 65H23V105H5M315 65H297V105H315"/><circle cx="160" cy="85" r="23"/></svg><div><b>${esc(label[m.status])}${m.elapsed!=null?' · '+esc(m.elapsed)+'′':''}</b><span>${last?esc(last.time?.elapsed??'—')+'′ · '+esc(last.team?.name)+' · '+esc(translatedEvent(last)):'Sin eventos disponibles'}</span></div></div><p class="feed-note">Último evento recibido · sin seguimiento posicional.</p>${foot}`;
-}
-
-export function renderTeamStats(m,foot=''){
-  const stats=Array.isArray(m.details?.statistics)?m.details.statistics:[];
-  const team=id=>stats.find(s=>s.team?.id!=null&&id!=null&&String(s.team.id)===String(id));
-  const home=team(m.homeId),away=team(m.awayId);
-  const values=t=>new Map((Array.isArray(t?.statistics)?t.statistics:[]).filter(x=>x&&typeof x.type==='string').map(x=>[x.type,x.value]));
-  const a=values(home),b=values(away),has=k=>a.get(k)!=null||b.get(k)!=null;
-  const groups=[['Rendimiento',[['Ball Possession','Posesión'],['Total passes','Pases totales'],['Passes accurate','Pases precisos'],['Passes %','Precisión de pases'],['expected_goals','Goles esperados (xG)']]],['Ataque',[['Attacks','Ataques'],['Dangerous Attacks','Ataques peligrosos'],['Total Shots','Tiros totales'],['Shots on Goal','Tiros al arco'],['Shots off Goal','Tiros desviados'],['Blocked Shots','Tiros bloqueados'],['Shots insidebox','Tiros dentro del área'],['Shots outsidebox','Tiros fuera del área'],['Corner Kicks','Córners'],['Offsides','Fuera de juego']]],['Defensa y disciplina',[['Goalkeeper Saves','Atajadas'],['Fouls','Faltas'],['Yellow Cards','Tarjetas amarillas'],['Red Cards','Tarjetas rojas']]]];
-  const num=v=>typeof v==='number'?v:typeof v==='string'&&/^\d+(?:\.\d+)?%?$/.test(v.trim())?parseFloat(v):NaN;
-  const row=(k,label)=>{const v=a.get(k),w=b.get(k),n=num(v),z=num(w),valid=Number.isFinite(n)&&Number.isFinite(z)&&n>=0&&z>=0;const percentage=k==='Ball Possession'||k==='Passes %';const l=valid?(percentage?Math.min(n,100):n+z?100*n/(n+z):0):0,r=valid?(percentage?Math.min(z,100):n+z?100*z/(n+z):0):0;return `<div class="stats34-row"><div class="stats34-label"><b>${esc(v??'—')}</b><span>${esc(label)}</span><b>${esc(w??'—')}</b></div>${valid?`<div class="stats34-bars" aria-hidden="true"><span><i style="width:${l}%"></i></span><span><i style="width:${r}%"></i></span></div>`:''}</div>`};
-  const top=[['Shots on Goal','Al arco'],['Total Shots','Tiros'],['Corner Kicks','Córners'],['Yellow Cards','Amarillas'],['Red Cards','Rojas']].filter(([k])=>has(k));
-  const any=groups.some(([,keys])=>keys.some(([k])=>has(k)));
-  const heading=`<h3>Estadísticas del equipo</h3><div class="stats34-teams"><b>${esc(m.home)}</b><b>${esc(m.away)}</b></div>`;
-  if(!any)return `${heading}<div class="stats34-empty"><strong>${!m.detailsAt?'Detalles pendientes de consulta':'Sin estadísticas recibidas'}</strong><p>${!m.detailsAt?'Todavía no se han importado los detalles del encuentro.':m.status==='scheduled'?'El partido aún no ha comenzado.':'La última consulta no contiene estadísticas utilizables. La cobertura depende del proveedor.'}</p></div>${foot}`;
-  const overview=top.length?`<div class="stats34-overview">${top.map(([k,label])=>`<div><small>${esc(label)}</small><strong>${esc(a.get(k)??'—')} <span>·</span> ${esc(b.get(k)??'—')}</strong></div>`).join('')}</div>`:'';
-  return `<div class="stats34">${heading}${overview}${groups.map(([title,keys])=>{const rows=keys.filter(([k])=>has(k));return rows.length?`<section><h4>${title}</h4>${rows.map(([k,label])=>row(k,label)).join('')}</section>`:''}).join('')}${foot}<p class="feed-note">— indica un dato no recibido. No se estiman estadísticas.</p></div>`;
-}
-
-export async function enrichSports(m){
-  const result=await sportsDetail(m);
-  const current=matches.find(x=>x.id===m.id);
-  if(current!==m)return false;
-  if(!result){m.ssReferences={failed:true,receivedAt:Date.now()};return true;}
-  m.ssReferences=result.references;
-  if(canShowSecondaryFinal(m,result.final,result.at))m.secondaryFinal=result.final;
-  if(canUseLive(m,result.live,result.at)){m.score=result.live.score;m.elapsed=result.live.elapsed;m.status='live';m.secondaryLive=true;m.updated=new Date(result.at).toISOString();}
-  const old=m.details||{},next={...old};
-  let changed=false;
-  const paired=mergePairedStats(old.statistics,result.details.statistics,m.homeId??m.id+'-home',m.awayId??m.id+'-away');
-  if(paired.changed){next.statistics=paired.statistics;changed=true;}
-  for(const k of ['events','lineups']){
-    const provided=result.details[k];
-    if(provided.length&&(!Array.isArray(old[k])||!old[k].length||m.secondaryFields?.includes(k))){next[k]=provided;changed=true;(m.secondaryFields??=[]);if(!m.secondaryFields.includes(k))m.secondaryFields.push(k);}
-  }
-  if(changed){m.homeId??=m.id+'-home';m.awayId??=m.id+'-away';m.details=next;m.secondaryDetailsAt=new Date(result.at).toISOString();}
-  return true;
-}
-
-function renderLineup(l){
-  const players=Array.isArray(l.startXI)?l.startXI:[],grid=players.map(x=>String(x.player?.grid||''));
-  const valid=players.length===11&&grid.every(x=>/^\d{1,2}:\d{1,2}$/.test(x))&&new Set(grid).size===11;
-  const number=x=>`<span class="lineup-number">${esc(x.player?.number??'—')}</span>`;
-  const person=x=>`<div class="lineup-position">${number(x)}<span>${esc(x.player?.name)}</span></div>`;
-  const formation=String(l.formation||'');
-  const shape=/^[1-5](?:-[1-5]){1,4}$/.test(formation)?formation.split('-').map(Number):[];
-  const schematic=!valid&&shape.reduce((n,x)=>n+x,0)===10?`<div class="lineup-pitch lineup-schematic" aria-label="Esquema táctico sin posiciones individuales">${[1,...shape].map(n=>`<div class="lineup-row">${Array.from({length:n},()=>'<span class="lineup-dot" aria-hidden="true"></span>').join('')}</div>`).join('')}</div><p class="lineup-note">Esquema de la formación informada, sin asignar jugadores.</p>`:'';
-  const rows=new Map();
-  if(valid)players.forEach((x,i)=>{const [r,c]=grid[i].split(':').map(Number);if(!rows.has(r))rows.set(r,[]);rows.get(r).push({x,c})});
-  return `<section class="lineup-team"><h4>${esc(l.team?.name)} · ${esc(l.formation||'Formación no informada')}</h4>${valid?`<div class="lineup-pitch">${[...rows].sort((a,b)=>a[0]-b[0]).map(([,xs])=>`<div class="lineup-row">${xs.sort((a,b)=>a.c-b.c).map(y=>person(y.x)).join('')}</div>`).join('')}</div>`:`${schematic}<p class="lineup-note">Posiciones individuales no informadas</p>${players.map(x=>`<p class="lineup-player">${number(x)}<span>${esc(x.player?.name)}</span></p>`).join('')}`} ${Array.isArray(l.substitutes)&&l.substitutes.length?`<h4>Suplentes</h4>${l.substitutes.map(x=>`<p class="lineup-player">${number(x)}<span>${esc(x.player?.name)}</span></p>`).join('')}`:''}</section>`;
+function renderLineup(l) {
+    const players = Array.isArray(l.startXI) ? l.startXI : [], grid = players.map(x => String(x.player?.grid || ''));
+    const valid = players.length === 11 && grid.every(x => /^\d{1,2}:\d{1,2}$/.test(x)) && new Set(grid).size === 11;
+    const number = x => `<span class="lineup-number">${esc(x.player?.number ?? '—')}</span>`;
+    const person = x => `<div class="lineup-position">${number(x)}<span>${esc(x.player?.name)}</span></div>`;
+    const formation = String(l.formation || '');
+    const shape = /^[1-5](?:-[1-5]){1,4}$/.test(formation) ? formation.split('-').map(Number) : [];
+    const schematic = !valid && shape.reduce((n, x) => n + x, 0) === 10 ? `<div class="lineup-pitch lineup-schematic" aria-label="Esquema táctico sin posiciones individuales">${[1, ...shape].map(n => `<div class="lineup-row">${Array.from({ length: n }, () => '<span class="lineup-dot" aria-hidden="true"></span>').join('')}</div>`).join('')}</div><p class="lineup-note">Esquema de la formación informada, sin asignar jugadores.</p>` : '';
+    const rows = new Map();
+    if (valid) players.forEach((x, i) => { const [r, c] = grid[i].split(':').map(Number); if (!rows.has(r)) rows.set(r, []); rows.get(r).push({ x, c }) });
+    return `<section class="lineup-team"><h4>${esc(l.team?.name)} · ${esc(l.formation || 'Formación no informada')}</h4>${valid ? `<div class="lineup-pitch">${[...rows].sort((a, b) => a[0] - b[0]).map(([, xs]) => `<div class="lineup-row">${xs.sort((a, b) => a.c - b.c).map(y => person(y.x)).join('')}</div>`).join('')}</div>` : `${schematic}<p class="lineup-note">Posiciones individuales no informadas</p>${players.map(x => `<p class="lineup-player">${number(x)}<span>${esc(x.player?.name)}</span></p>`).join('')}`} ${Array.isArray(l.substitutes) && l.substitutes.length ? `<h4>Suplentes</h4>${l.substitutes.map(x => `<p class="lineup-player">${number(x)}<span>${esc(x.player?.name)}</span></p>`).join('')}` : ''}</section>`;
 }

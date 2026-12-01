@@ -65,3 +65,71 @@ export function recordOutcome(record,fixtures){
  }
  return {label:state,tone:state==='En vivo'?'live':'pending'};
 }
+export function ticketCashoutQuote(record, fixtures, nowMs = Date.now(), bufferMs = 60_000) {
+  if (!record || record.closed === true) {
+    return { available: false, amountClp: 0, mode: null };
+  }
+  const items = Array.isArray(record.items) ? record.items : [];
+  if (!items.length) {
+    return { available: false, amountClp: 0, mode: null };
+  }
+
+  const stake = Number(record.calculation?.used ?? record.stake_clp ?? 0);
+  if (!Number.isFinite(stake) || stake <= 0) {
+    return { available: false, amountClp: 0, mode: null };
+  }
+
+  let wonCount = 0;
+  let pendingCount = 0;
+  let wonFactor = 1;
+  let maxFactor = 1;
+  let pendingStarted = false;
+
+  for (const item of items) {
+    const fixture = fixtureFor(item, fixtures);
+    const out = predictionOutcome(item, fixture);
+    const odd = Math.max(Number(item.factor ?? item.odds ?? 1), 1);
+
+    if (out.tone === 'incorrect') {
+      return { available: false, amountClp: 0, mode: null };
+    }
+    if (out.tone === 'correct') {
+      wonCount += 1;
+      wonFactor *= odd;
+      maxFactor *= odd;
+    } else if (out.label === 'Encuentro anulado') {
+      // Anulado no multiplica ni bloquea como pendiente activo
+    } else {
+      pendingCount += 1;
+      maxFactor *= odd;
+      const kickoffMs = fixture?.date ? +new Date(fixture.date) : Date.parse(item.date || '');
+      if (!Number.isFinite(kickoffMs) || nowMs >= kickoffMs - bufferMs) {
+        pendingStarted = true;
+      }
+    }
+  }
+
+  if (pendingCount === 0) {
+    return { available: false, amountClp: 0, mode: null };
+  }
+
+  const isCombo = record.calculation?.mode === 'combo';
+  const maxPayout = isCombo
+    ? Math.floor(stake * maxFactor)
+    : Math.max(Number(record.calculation?.result ?? record.payout_clp ?? 0), Math.floor(stake * maxFactor));
+
+  if (wonCount === 0) {
+    if (pendingStarted) {
+      return { available: false, amountClp: 0, mode: 'prematch' };
+    }
+    const amountClp = Math.min(Math.floor(stake * 0.95), maxPayout);
+    return { available: amountClp > 0, amountClp, mode: 'prematch' };
+  }
+
+  const alpha = pendingCount === 1 ? 0.75 : pendingCount === 2 ? 0.60 : 0.45;
+  const amountClp = Math.min(
+    Math.floor((stake * wonFactor) * alpha),
+    Math.floor(maxPayout * 0.85)
+  );
+  return { available: amountClp > 0, amountClp, mode: 'proportional' };
+}
