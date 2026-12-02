@@ -614,57 +614,78 @@ function deduplicateMatches(list){
   return kept;
 }
 
-const PROMO_SLIDES=[
+const PROMO_SLIDES = [
   {
-    id:'welcome',
-    badge:'BONO DE BIENVENIDA',
-    title:'100% extra hasta 20.000 CLP',
-    desc:'Depósito mínimo 5.000 CLP · Rollover 6x · Cuota mín. simple 1.50 / combinada 1.30.',
-    image:'assets/promo-welcome.jpg',
-    ctaLabel:()=>hasActiveBonus()?'Ver mi bono activo':'Activar bono',
-    action:()=>{if(!currentUser){auth(false);return;}if(hasActiveBonus()){accountView('bonuses');return;}if(typeof armWelcomeBonusAndDeposit==='function')armWelcomeBonusAndDeposit();else restrictedWallet('deposit');}
+    id: 'welcome',
+    badge: 'BONO DE BIENVENIDA',
+    title: '100% extra hasta 20.000 CLP',
+    desc: 'Depósito mínimo 5.000 CLP · Rollover 6x.',
+    image: 'assets/images/banners/promo-welcome.jpg',
+    ctaLabel: () => hasActiveBonus() ? 'Ver mi bono activo' : 'Activar bono',
+    action: () => {
+      if (!currentUser) { auth(false); return; }
+      if (hasActiveBonus()) { accountView('bonuses'); return; }
+      if (typeof armWelcomeBonusAndDeposit === 'function') armWelcomeBonusAndDeposit();
+      else restrictedWallet('deposit');
+    }
   },
   {
-    id:'promo-code',
-    badge:'CÓDIGOS PROMOCIONALES',
-    title:'Canjea tu código y revisa tu rollover',
-    desc:'Ingresa tu código promocional en Mis bonos y sigue tu progreso en tiempo real.',
-    image:'assets/promo-codes.jpg',
-    ctaLabel:()=>'Ir a Mis bonos',
-    action:()=>{if(!currentUser){auth(false);return;}accountView('bonuses');}
+    id: 'promo-code',
+    badge: 'CÓDIGOS PROMOCIONALES',
+    title: 'Canjea tu código y revisa tu rollover',
+    desc: 'Ingresa tu código promocional en Mis bonos y sigue tu progreso en tiempo real.',
+    image: 'assets/images/banners/promo-codes.jpg',
+    ctaLabel: () => 'Ir a Mis bonos',
+    action: () => {
+      if (!currentUser) { auth(false); return; }
+      accountView('bonuses');
+    }
   }
 ];
-let promoIndex=0;
+let promoIndex = 0;
 
-function renderPromoCarousel(){
-  const slideBox=$('promoSlide');
-  const dotsBox=$('promoDots');
-  if(!slideBox||!dotsBox)return;
-  const item=PROMO_SLIDES[promoIndex%PROMO_SLIDES.length];
-  const hasImg=Boolean(item.image&&String(item.image).trim());
-  const bgStyle=hasImg
-    ?`background:linear-gradient(90deg, rgba(7,15,26,.92) 0%, rgba(7,15,26,.72) 52%, rgba(7,15,26,.35) 100%), url("${escapeHTML(item.image)}") center/cover no-repeat;`
-    :`background:radial-gradient(circle at 82% 28%, rgba(56,189,248,.22), transparent 48%), linear-gradient(125deg, #0b192c 0%, #10263d 55%, #091422 100%);`;
+function renderPromoCarousel() {
+  const slideBox = $('promoSlide');
+  const dotsBox = $('promoDots');
+  if (!slideBox || !dotsBox) return;
 
-  slideBox.innerHTML=`
-    <div style="${bgStyle}border:1px solid rgba(125,211,252,.22);border-radius:14px;padding:22px 24px;min-height:152px;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;box-shadow:0 12px 28px rgba(0,0,0,.28);transition:all .25s ease">
-      <div style="display:grid;gap:6px;max-width:640px">
-        <span style="justify-self:start;padding:4px 10px;border-radius:999px;background:rgba(56,189,248,.16);border:1px solid rgba(125,211,252,.32);color:#7dd3fc;font-weight:700;font-size:11px;letter-spacing:.06em">${escapeHTML(item.badge)}</span>
-        <h3 style="margin:2px 0 0;font-size:clamp(1.2rem,2.2vw,1.65rem);line-height:1.15;color:#f8fafc">${escapeHTML(item.title)}</h3>
-        <p style="margin:0;font-size:.94rem;line-height:1.45;color:rgba(226,232,240,.88)">${escapeHTML(item.desc)}</p>
+  const item = PROMO_SLIDES[promoIndex % PROMO_SLIDES.length];
+  // Reemplaza item.image por la nueva imagen panorámica (image_10.png) o mantén el fallback si fuera necesario
+  const imgSrc = item.id === 'welcome' ? 'assets/images/banners/promo-welcome.jpg' : (item.image ? encodeURI(String(item.image).trim()) : '');
+
+  slideBox.innerHTML = `
+    <div data-promo-card="true" style="display:grid;gap:10px;">
+      <div style="position:relative;overflow:hidden;border:1px solid rgba(119,246,231,0.25);border-radius:12px;padding:18px 24px;min-height:216px;display:flex;align-items:center;background:#050d15;">
+        ${imgSrc ? `<img src="${escapeHTML(imgSrc)}" alt="" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right center;opacity:0.92;pointer-events:none;z-index:0;" onerror="this.style.display='none'">` : ''}
+        <div style="position:absolute;inset:0;pointer-events:none;z-index:1;background:linear-gradient(90deg, #050d15 0%, rgba(5,13,21,0.98) 32%, rgba(5,13,21,0.85) 45%, rgba(5,13,21,0.15) 75%, transparent 100%);"></div>
+        <div style="position:relative;z-index:2;display:grid;gap:8px;max-width:540px;">
+          <span style="justify-self:start;padding:3px 10px;border-radius:999px;background:rgba(66,215,205,0.18);border:1px solid rgba(119,246,231,0.35);color:#77f6e7;font-weight:700;font-size:11px;letter-spacing:0.06em;">${escapeHTML(item.badge)}</span>
+          <h3 style="margin:2px 0 0;font-size:clamp(1.2rem,2.2vw,1.55rem);line-height:1.2;color:#eaf2fc;font-weight:800;text-shadow:0 2px 4px rgba(0,0,0,0.5);">${escapeHTML(item.title)}</h3>
+          <p style="margin:0;font-size:0.92rem;line-height:1.45;color:#d6e7ef;text-shadow:0 1px 3px rgba(0,0,0,0.4);">${escapeHTML(item.desc)}</p>
+        </div>
       </div>
-      <button type="button" class="primary" data-promo-cta style="white-space:nowrap;padding:10px 18px;font-weight:700;border-radius:10px">${escapeHTML(item.ctaLabel())}</button>
+      <div style="display:flex;justify-content:flex-end;z-index:2;position:relative;margin-top:-10px;padding-right:4px;">
+        <button type="button" class="primary" data-promo-cta style="white-space:nowrap;box-shadow:0 4px 12px rgba(66,215,205,0.15);">${escapeHTML(item.ctaLabel())}</button>
+      </div>
     </div>
   `;
-  dotsBox.innerHTML=PROMO_SLIDES.map((s,idx)=>`<button type="button" data-promo-dot="${idx}" aria-label="Ir a promoción ${idx+1}" aria-current="${idx===promoIndex?'true':'false'}" style="width:${idx===promoIndex?'20px':'8px'};height:8px;padding:0;border:0;border-radius:999px;cursor:pointer;transition:all .2s ease;background:${idx===promoIndex?'#38bdf8':'rgba(148,163,184,.35)'}"></button>`).join('');
-}
 
-function applyPunto1ViewState(){
-  if($('searchBtn'))$('searchBtn').hidden=!currentUser;
-  if($('favBtn'))$('favBtn').hidden=!currentUser;
-  if($('sideFav'))$('sideFav').hidden=!currentUser;
-  if($('catalogControls'))$('catalogControls').hidden=true;
-  if($('referenceDisclosure'))$('referenceDisclosure').hidden=true;
+  dotsBox.innerHTML = PROMO_SLIDES.map((s, idx) => `
+    <button
+      type="button"
+      data-promo-dot="${idx}"
+      aria-label="Ir a promoción ${idx + 1}"
+      aria-current="${idx === promoIndex ? 'true' : 'false'}"
+      style="width:${idx === promoIndex ? '18px' : '8px'};height:8px;padding:0;border:0;border-radius:999px;cursor:pointer;transition:all 0.2s ease;background:${idx === promoIndex ? '#42d7cd' : 'rgba(158,175,195,0.35)'};"
+    ></button>
+  `).join('');
+}
+function applyPunto1ViewState() {
+  if ($('searchBtn')) $('searchBtn').hidden = !currentUser;
+  if ($('favBtn')) $('favBtn').hidden = !currentUser;
+  if ($('sideFav')) $('sideFav').hidden = !currentUser;
+  if ($('catalogControls')) $('catalogControls').hidden = true;
+  if ($('referenceDisclosure')) $('referenceDisclosure').hidden = true;
   renderPromoCarousel();
 }
 
@@ -698,6 +719,7 @@ function detail(m){$('matchBody').innerHTML=`<div class="matchcols"><section cla
 async function updateSecondaryDetail(m){if(!m.ssSlug)return;try{if(!await enrichSports(m))return;if(!$('matchModal').open||path().split('?matchId=')[1]!==m.id)return;const tab=$('matchBody').querySelector('[data-tab].active')?.dataset.tab||'Resumen';const node=$('tabContent');if(node)node.innerHTML=detailContent(m,tab);const hero=$('matchBody').querySelector('.detailhero');if(hero&&m.secondaryFinal){hero.querySelector('.score>strong').textContent=m.secondaryFinal.score;hero.querySelector('.match-clock').textContent='Final informado · SportScore';}else if(hero&&m.secondaryLive){hero.querySelector('.score>strong').textContent=m.score;hero.querySelector('.match-clock').textContent=label[m.status]+(m.elapsed!=null?' · '+m.elapsed+'′':'');const fresh=hero.querySelector('.score-freshness>span:last-child');if(fresh){fresh.replaceChildren(document.createTextNode('Datos de SportScore'));const small=document.createElement('small');small.textContent='Consultado '+new Date(m.updated).toLocaleString('es-CL',{timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit'})+' · Chile';fresh.append(small);}}}catch{}}
 function general(body){clearCaptcha();$('generalModal').classList.remove('accountdrawer','accountwide');$('generalBody').classList.remove('prediction-confirm-body');$('generalBody').innerHTML=body;if(!$('generalModal').open)$('generalModal').showModal()}
 // --- [FIN BLOQUE 3: TALÓN, BORRADORES, MÍNIMO 500 CLP, TOPE 15, BONO Y GUARDADO] ---
+
 
 // --- [BLOQUE 4: AUTENTICACIÓN, PERFIL Y SESIÓN] ---
 let currentUser=null, profile=null, verification=null;
@@ -1747,21 +1769,21 @@ setInterval(()=>{if(document.hidden)return;let changed=false;const before=select
 // --- [FIN BLOQUE 7: INACTIVIDAD Y ACTUALIZACIÓN PERIÓDICA DE FEED / SALDO] ---
 
 // --- [BLOQUE 8: NAVEGACION, PROXIMOS, OCULTAR LUPA/FAV SIN SESION Y CARRUSEL PROMOS] ---
-document.addEventListener('click',e=>{
-  const b=e.target.closest('button');
-  if(!b)return;
-  if(b.id==='promoPrev'){
-    promoIndex=(promoIndex-1+PROMO_SLIDES.length)%PROMO_SLIDES.length;
+document.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.id === 'promoPrev') {
+    promoIndex = (promoIndex - 1 + PROMO_SLIDES.length) % PROMO_SLIDES.length;
     renderPromoCarousel();
-  }else if(b.id==='promoNext'){
-    promoIndex=(promoIndex+1)%PROMO_SLIDES.length;
+  } else if (b.id === 'promoNext') {
+    promoIndex = (promoIndex + 1) % PROMO_SLIDES.length;
     renderPromoCarousel();
-  }else if(b.dataset.promoDot!=null){
-    promoIndex=Number(b.dataset.promoDot)||0;
+  } else if (b.dataset.promoDot != null) {
+    promoIndex = Number(b.dataset.promoDot) || 0;
     renderPromoCarousel();
-  }else if('promoCta' in b.dataset){
-    const item=PROMO_SLIDES[promoIndex%PROMO_SLIDES.length];
-    if(item?.action)item.action();
+  } else if ('promoCta' in b.dataset) {
+    const item = PROMO_SLIDES[promoIndex % PROMO_SLIDES.length];
+    if (item?.action) item.action();
   }
 });
 

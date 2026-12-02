@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Atlantis Bet · La pasión de Sudamérica</title>
+    <title>AtlantisBet</title>
     <link rel="icon" type="image/svg+xml" href="assets/images/branding/logo.svg">
     <meta name="robots" content="noindex,nofollow">
     <meta name="description" content="Atlantis Bet: información deportiva, resultados y competiciones.">
@@ -128,6 +128,102 @@
     <dialog id="generalModal"><button class="close" data-close aria-label="Cerrar">×</button>
         <div id="generalBody"></div>
     </dialog>
+    <script>
+      (function () {
+        const $ = id => document.getElementById(id);
+        const escapeHTML = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+
+        const PROMO_SLIDES = [
+          {
+            id: 'welcome',
+            badge: 'BONO DE BIENVENIDA',
+            title: '100% extra hasta 20.000 CLP',
+            desc: 'Depósito mínimo 5.000 CLP · Rollover 6x.',
+            image: 'assets/images/banners/promo-welcome.jpg',
+            ctaLabel: () => 'Activar bono',
+            action: () => alert('Activar bono de bienvenida (mínimo 5.000 CLP, rollover 6x)')
+          },
+          {
+            id: 'promo-code',
+            badge: 'PROMOCIONES',
+            title: '100% extra hasta 20.000 CLP',
+            desc: 'Depósito mínimo 5.000 CLP · Rollover 6x.',
+            image: 'assets/images/banners/promo-codes.jpg',
+            ctaLabel: () => 'Ver promociones',
+            action: () => alert('Ver promociones y códigos')
+          }
+        ];
+
+        let promoIndex = 0;
+
+        function renderPromoCarousel() {
+          const slideBox = $('promoSlide');
+          const dotsBox = $('promoDots');
+          if (!slideBox || !dotsBox) return;
+
+          const item = PROMO_SLIDES[promoIndex % PROMO_SLIDES.length];
+          const imgSrc = item.image ? encodeURI(String(item.image).trim()) : '';
+
+          slideBox.innerHTML = `
+            <div data-promo-card="true" style="display:grid;gap:10px;">
+              <div style="position:relative;overflow:hidden;border:1px solid rgba(119,246,231,0.25);border-radius:12px;padding:16px 20px;min-height:158px;display:flex;align-items:center;background:linear-gradient(90deg, rgba(10,17,30,0.94) 0%, rgba(16,43,59,0.74) 54%, rgba(16,43,59,0.22) 100%);">
+                ${imgSrc ? `<img src="${escapeHTML(imgSrc)}" alt="" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:75% 22%;opacity:0.62;pointer-events:none;z-index:0;" onerror="this.style.display='none'">` : ''}
+                <div style="position:relative;z-index:1;display:grid;gap:5px;max-width:580px;">
+                  <span style="justify-self:start;padding:3px 9px;border-radius:999px;background:rgba(66,215,205,0.16);border:1px solid rgba(119,246,231,0.35);color:#77f6e7;font-weight:700;font-size:11px;letter-spacing:0.06em;">${escapeHTML(item.badge)}</span>
+                  <h3 style="margin:2px 0 0;font-size:clamp(1.15rem,2vw,1.45rem);line-height:1.15;color:#eaf2fc;">${escapeHTML(item.title)}</h3>
+                  <p style="margin:0;font-size:0.9rem;line-height:1.4;color:#c0d6df;">${escapeHTML(item.desc)}</p>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;">
+                <button type="button" class="primary" data-promo-cta style="white-space:nowrap;">${escapeHTML(item.ctaLabel())}</button>
+              </div>
+            </div>
+          `;
+
+          dotsBox.innerHTML = PROMO_SLIDES.map((s, idx) => `
+            <button
+              type="button"
+              data-promo-dot="${idx}"
+              aria-label="Ir a promoción ${idx + 1}"
+              aria-current="${idx === promoIndex ? 'true' : 'false'}"
+              style="width:${idx === promoIndex ? '18px' : '8px'};height:8px;padding:0;border:0;border-radius:999px;cursor:pointer;transition:all 0.2s ease;background:${idx === promoIndex ? '#42d7cd' : 'rgba(158,175,195,0.35)'};"
+            ></button>
+          `).join('');
+        }
+
+        function guardPromoSlide() {
+          const slideBox = $('promoSlide');
+          if (!slideBox) return;
+          if (!slideBox.querySelector('[data-promo-card]')) {
+            renderPromoCarousel();
+          }
+        }
+
+        document.addEventListener('click', e => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.id === 'promoPrev') {
+            promoIndex = (promoIndex - 1 + PROMO_SLIDES.length) % PROMO_SLIDES.length;
+            renderPromoCarousel();
+          } else if (b.id === 'promoNext') {
+            promoIndex = (promoIndex + 1) % PROMO_SLIDES.length;
+            renderPromoCarousel();
+          } else if (b.dataset.promoDot != null) {
+            promoIndex = Number(b.dataset.promoDot) || 0;
+            renderPromoCarousel();
+          } else if ('promoCta' in b.dataset) {
+            const item = PROMO_SLIDES[promoIndex % PROMO_SLIDES.length];
+            if (item?.action) item.action();
+          }
+        });
+
+        renderPromoCarousel();
+        setTimeout(guardPromoSlide, 300);
+        setTimeout(guardPromoSlide, 1200);
+      })();
+    </script>
     <script type="module" src="assets/js/app.js?v=830"></script>
 </body>
 
