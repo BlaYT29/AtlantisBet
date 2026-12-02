@@ -202,6 +202,22 @@ function pairKey(a, b) {
 
 function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
     const oddsByPair = new Map();
+    const oddsBySsId = new Map();
+
+    for (const qRow of mergedOddsById.values()) {
+        const qVals = [qRow.home, qRow.draw, qRow.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
+        if (qVals.filter(Boolean).length < 2) continue;
+        const ssKey = String(qRow?.extra_markets?.sportscore_id || qRow?.extra_markets?.ss_id || '').trim().toUpperCase();
+        if (ssKey) {
+            oddsBySsId.set(ssKey, {
+                quotes: qVals,
+                quoteAt: qRow.provider_updated_at,
+                bookmaker: qRow.bookmaker_name,
+                extraMarkets: qRow.extra_markets && Object.keys(qRow.extra_markets).length ? qRow.extra_markets : null
+            });
+        }
+    }
+
     for (const m of api) {
         const numId = Number(String(m.id || '').replace(/^AF-/, ''));
         const q = mergedOddsById.get(numId);
@@ -222,13 +238,31 @@ function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
     }
 
     for (const m of merged) {
-        if (m.quotes || !String(m.id || '').startsWith('SS-')) continue;
+        const hasValid = arr => Array.isArray(arr) && arr.some(v => Number.isFinite(Number(v)) && Number(v) > 1);
+        if (hasValid(m.quotes) || hasValid(m.manualQuotes)) continue;
+
+        const idKey = String(m.id || '').trim().toUpperCase();
+        const slugKey = String(m.ssSlug || '').trim().toUpperCase();
+        const bySs = oddsBySsId.get(idKey) || (slugKey ? oddsBySsId.get(slugKey) : null);
+        if (bySs) {
+            m.quotes = bySs.quotes;
+            m.manualQuotes = bySs.quotes;
+            m.quoteAt = bySs.quoteAt;
+            m.bookmaker = bySs.bookmaker;
+            if (bySs.extraMarkets) {
+                m.extraMarkets = bySs.extraMarkets;
+                m.manualExtraForecasts = buildManualExtraForecasts(bySs.extraMarkets);
+            }
+            continue;
+        }
+
         const key = pairKey(m.home, m.away);
         const candidates = oddsByPair.get(key) || [];
         const mTime = +new Date(m.date);
-        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 3 * 3600 * 1000);
+        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 6 * 3600 * 1000) || candidates[0];
         if (found) {
             m.quotes = found.quotes;
+            m.manualQuotes = found.quotes;
             m.quoteAt = found.quoteAt;
             m.bookmaker = found.bookmaker;
             if (found.extraMarkets) {
@@ -335,13 +369,21 @@ async function runLoadSports(force = false) {
         const manualById = new Map(manualRows.map(m => [m.id, m]));
         const mergedOddsById = mergeOddsRows(allOddsRows);
 
+        const oddsBySsId = new Map();
+        for (const qRow of mergedOddsById.values()) {
+            const ssKey = String(qRow?.extra_markets?.sportscore_id || qRow?.extra_markets?.ss_id || '').trim().toUpperCase();
+            if (ssKey) oddsBySsId.set(ssKey, qRow);
+        }
+
         for (const m of api) {
             const numId = Number(m.id.slice(3));
-            const q = mergedOddsById.get(numId);
+            const ssKey = String(m.ssSlug || '').trim().toUpperCase();
+            const q = mergedOddsById.get(numId) || (ssKey ? oddsBySsId.get(ssKey) : null);
             if (q) {
                 const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
                 if (qVals.filter(Boolean).length >= 2) {
                     m.quotes = qVals;
+                    m.manualQuotes = qVals;
                     m.quoteAt = q.provider_updated_at;
                     m.bookmaker = q.bookmaker_name;
                 }

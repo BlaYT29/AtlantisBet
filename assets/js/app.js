@@ -91,16 +91,18 @@ function isValidChoiceKey(m,key){
   return validForecastKey(key);
 }
 function matchQuotes(m,now=Date.now()){
-  if(!m||!preMatchOpen(m,now))return null;
-  const apiQ=catalogQuote(m,now);
-  if(apiQ&&Array.isArray(apiQ.values)&&apiQ.values.some(x=>roundOdd(x)>1)){
-    return apiQ.values.map(roundOdd);
+  if(!m)return null;
+  if(preMatchOpen(m,now)){
+    const apiQ=catalogQuote(m,now);
+    if(apiQ&&Array.isArray(apiQ.values)&&apiQ.values.some(x=>roundOdd(x)>1)){
+      return apiQ.values.map(roundOdd);
+    }
   }
   const directQuotes=Array.isArray(m.quotes)?m.quotes:null;
   if(directQuotes&&directQuotes.some(x=>roundOdd(x)>1)){
     return directQuotes.map(roundOdd);
   }
-  const manualArr=Array.isArray(m.manualQuotes)?m.manualQuotes:(Array.isArray(m.overrideQuotes)?m.overrideQuotes:(m.source==='manual'&&Array.isArray(m.references)?m.references:null));
+  const manualArr=Array.isArray(m.manualQuotes)?m.manualQuotes:(Array.isArray(m.overrideQuotes)?m.overrideQuotes:(Array.isArray(m.references)?m.references:null));
   if(manualArr&&manualArr.some(x=>roundOdd(x)>1)){
     return manualArr.map(roundOdd);
   }
@@ -591,8 +593,9 @@ function normalizeTeamMatchKey(name){
 }
 
 function deduplicateMatches(list){
+  const hasOddArr=arr=>Array.isArray(arr)&&arr.some(x=>roundOdd(x)>1);
   const rank=m=>{
-    const hasOdds=catalogQuoteAvailable(m)?2:0;
+    const hasOdds=(hasOddArr(m.quotes)||hasOddArr(m.manualQuotes)||catalogQuoteAvailable(m))?2:0;
     const isAF=(String(m.id||'').startsWith('AF-')||m.source==='api-football')?1:0;
     return hasOdds+isAF;
   };
@@ -650,7 +653,7 @@ function renderPromoCarousel() {
   if (!slideBox || !dotsBox) return;
 
   const item = PROMO_SLIDES[promoIndex % PROMO_SLIDES.length];
-  // Reemplaza item.image por la nueva imagen panorámica (image_10.png) o mantén el fallback si fuera necesario
+
   const imgSrc = item.id === 'welcome' ? 'assets/images/banners/promo-welcome.jpg' : (item.image ? encodeURI(String(item.image).trim()) : '');
 
   slideBox.innerHTML = `
@@ -1581,7 +1584,63 @@ function restrictedWallet(tab=walletTab){
   const walletBreakdownHtml=typeof renderWalletSourceSelectorHTML==='function'?renderWalletSourceSelectorHTML():'';
   const depositBonusPickerHtml=deposit&&typeof renderDepositBonusPickerHTML==='function'?renderDepositBonusPickerHTML(walletAmount):'';
 
-  general(`<section class="normal-wallet"><h2>Mi billetera</h2><div class="nw-balance"><small>Saldo total</small><strong data-points-balance>${totalDisplay}</strong></div>${walletBreakdownHtml}<p class="nw-notice">Saldo sincronizado con tu cuenta.</p>${pointsError?`<p class="nw-notice">${escapeHTML(pointsError)}</p>`:''}<div class="wallet-actions"><button data-wallet-tab="deposit" class="${deposit?'active':''}">Depósito</button><button data-wallet-tab="withdraw" class="${!deposit?'active':''}">Retiro</button></div>${depositBonusPickerHtml}${deposit?'<span class="nw-label">Método de pago</span><div role="radiogroup" aria-label="Método de pago">'+walletMethods()+'</div>':withdrawFieldsHtml}<label class="nw-label" for="nwAmount">Monto (CLP)</label><input id="nwAmount" type="number" min="${amountPlaceholder}" max="${MAX_DEPOSIT}" step="100" inputmode="numeric" value="${walletAmount||''}" placeholder="${amountPlaceholder}"><div class="nw-presets">${[1000,5000,10000,20000].map(n=>`<button type="button" data-wallet-amount="${n}">${nf(n)}</button>`).join('')}</div><button type="button" class="primary nw-submit" data-wallet-submit ${canSubmit?'':'disabled'}>${walletBusy?(deposit?'Conectando con Mercado Pago…':'Enviando solicitud…'):(deposit?'Depositar con Mercado Pago':'Solicitar retiro')}</button>${walletMessage?`<p class="nw-notice" role="status" aria-live="polite">${escapeHTML(walletMessage)}</p>`:(deposit?`<p class="nw-notice">Serás redirigido a Mercado Pago. Monto mínimo: ${nf(MIN_DEPOSIT)} CLP.</p>`:`<p class="nw-notice">Retiro mínimo: ${nf(MIN_WITHDRAW)} CLP · Horarios: 09:00 a 13:00 y 18:00 a 23:00 (hora Chile).</p>`)}${withdrawHistoryHtml}<details class="nw-history"><summary>Movimientos recientes</summary><div class="wallet-ledger">${(state?.movements||[]).slice(0,20).map(m=>`<div><span><b>${escapeHTML(m.label)}</b><small>${escapeHTML(new Date(m.date).toLocaleString('es-CL',{timeZone:'America/Santiago'}))}${m.ticket?' · #'+escapeHTML(m.ticket.slice(0,8)):''}</small></span><strong class="${m.amount<0?'negative':'positive'}">${m.amount>0?'+':''}${formatPoints(m.amount)} CLP</strong></div>`).join('')||`<p>${escapeHTML(pointsError||'Consultando movimientos en Supabase…')}</p>`}</div><button data-account="tickets">Ver mis tickets</button></details></section>`);
+  const movementsList=Array.isArray(state?.movements)?state.movements.slice(0,20):[];
+  const movementsHtml=movementsList.length
+    ?movementsList.map(m=>{
+      const dt=new Date(m.date);
+      const dateStr=Number.isFinite(+dt)?dt.toLocaleString('es-CL',{timeZone:'America/Santiago'}):'Fecha no disponible';
+      const ticketRef=m.ticket?` · #${escapeHTML(String(m.ticket).slice(0,8))}`:'';
+      const amt=Number(m.amount||0);
+      const signClass=amt<0?'negative':'positive';
+      const signPrefix=amt>0?'+':'';
+      return `<div><span><b>${escapeHTML(m.label)}</b><small>${escapeHTML(dateStr)}${ticketRef}</small></span><strong class="${signClass}">${signPrefix}${formatPoints(amt)} CLP</strong></div>`;
+    }).join('')
+    :`<p>${escapeHTML(pointsError||'Consultando movimientos en Supabase…')}</p>`;
+
+  const walletNoticeHtml=walletMessage
+    ?`<p class="nw-notice" role="status" aria-live="polite">${escapeHTML(walletMessage)}</p>`
+    :(deposit
+      ?`<p class="nw-notice">Serás redirigido a Mercado Pago. Monto mínimo: ${nf(MIN_DEPOSIT)} CLP.</p>`
+      :`<p class="nw-notice">Retiro mínimo: ${nf(MIN_WITHDRAW)} CLP · Horarios: 09:00 a 13:00 y 18:00 a 23:00 (hora Chile).</p>`);
+
+  const presetButtonsHtml=[1000,5000,10000,20000]
+    .map(n=>`<button type="button" data-wallet-amount="${n}">${nf(n)}</button>`)
+    .join('');
+
+  const modeSectionHtml=deposit
+    ?`<span class="nw-label">Método de pago</span><div role="radiogroup" aria-label="Método de pago">${walletMethods()}</div>`
+    :withdrawFieldsHtml;
+
+  const submitLabel=walletBusy
+    ?(deposit?'Conectando con Mercado Pago…':'Enviando solicitud…')
+    :(deposit?'Depositar con Mercado Pago':'Solicitar retiro');
+
+  general(`
+    <section class="normal-wallet">
+      <h2>Mi billetera</h2>
+      <div class="nw-balance"><small>Saldo total</small><strong data-points-balance>${totalDisplay}</strong></div>
+      ${walletBreakdownHtml}
+      <p class="nw-notice">Saldo sincronizado con tu cuenta.</p>
+      ${pointsError?`<p class="nw-notice">${escapeHTML(pointsError)}</p>`:''}
+      <div class="wallet-actions">
+        <button data-wallet-tab="deposit" class="${deposit?'active':''}">Depósito</button>
+        <button data-wallet-tab="withdraw" class="${!deposit?'active':''}">Retiro</button>
+      </div>
+      ${depositBonusPickerHtml}
+      ${modeSectionHtml}
+      <label class="nw-label" for="nwAmount">Monto (CLP)</label>
+      <input id="nwAmount" type="number" min="${amountPlaceholder}" max="${MAX_DEPOSIT}" step="100" inputmode="numeric" value="${walletAmount||''}" placeholder="${amountPlaceholder}">
+      <div class="nw-presets">${presetButtonsHtml}</div>
+      <button type="button" class="primary nw-submit" data-wallet-submit ${canSubmit?'':'disabled'}>${submitLabel}</button>
+      ${walletNoticeHtml}
+      ${withdrawHistoryHtml}
+      <details class="nw-history">
+        <summary>Movimientos recientes</summary>
+        <div class="wallet-ledger">${movementsHtml}</div>
+        <button data-account="tickets">Ver mis tickets</button>
+      </details>
+    </section>
+  `);
 
   const inp=$('nwAmount');
   if(inp){

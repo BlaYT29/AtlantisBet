@@ -12,12 +12,18 @@ export function fallbackReference(m,now=Date.now()){
  return row?{source:'SportScore',company:row.company,values:row.values,receivedAt:ref.receivedAt,providerAt:ref.providerAt}:null;
 }
 export function catalogQuote(m,now=Date.now()){
- if(!m||m.source!=='api'||!preMatchOpen(m,now)||m.secondaryFinal||m.secondaryLive)return null;
- if(primaryQuote(m,now))return {source:'API-Football',values:m.quotes};
- // Browser-only comparisons never authorize a ticket.
- const rows=(m.serverFallback||[]).filter(r=>['SportScore','The Odds API'].includes(r.source)&&Date.parse(r.kickoff)===+m.date&&Date.parse(r.expires_at)>now&&Date.parse(r.provider_at)<=now+60000&&[r.home,r.draw,r.away].map(Number).every(v=>Number.isFinite(v)&&v>1&&v<=10000));
- const r=rows.find(r=>r.source==='SportScore')||rows.find(r=>r.source==='The Odds API');
- return r?{source:r.source,values:[r.home,r.draw,r.away].map(Number)}:null;
+ if(!m||!preMatchOpen(m,now)||m.secondaryFinal||m.secondaryLive)return null;
+ if(m.source==='api'){
+  if(primaryQuote(m,now))return {source:'API-Football',values:m.quotes};
+  const rows=(m.serverFallback||[]).filter(r=>['SportScore','The Odds API'].includes(r.source)&&Date.parse(r.kickoff)===+m.date&&Date.parse(r.expires_at)>now&&Date.parse(r.provider_at)<=now+60000&&[r.home,r.draw,r.away].map(Number).every(v=>Number.isFinite(v)&&v>1&&v<=10000));
+  const r=rows.find(r=>r.source==='SportScore')||rows.find(r=>r.source==='The Odds API');
+  if(r)return {source:r.source,values:[r.home,r.draw,r.away].map(Number)};
+ }
+ const direct=Array.isArray(m.quotes)&&m.quotes.length===3?m.quotes:(Array.isArray(m.manualQuotes)&&m.manualQuotes.length===3?m.manualQuotes:null);
+ if(direct&&direct.every(v=>v==null||(Number.isFinite(Number(v))&&Number(v)>1&&Number(v)<=10000))&&direct.filter(v=>Number.isFinite(Number(v))&&Number(v)>1).length>=2){
+  return {source:m.bookmaker||'Atlantis',values:direct.map(v=>(v!=null&&Number(v)>1?Number(v):0))};
+ }
+ return null;
 }
 // Only verified existing fixture links. Small batches, retry on a subsequent cycle.
 export function makeReferenceLoader(){
