@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Atlantis Bet · Nuestra tierra. Nuestro fútbol.</title>
+    <title>Atlantis Bet · La pasión de Sudamérica</title>
     <link rel="icon" type="image/svg+xml" href="assets/images/branding/logo.svg">
     <meta name="robots" content="noindex,nofollow">
     <meta name="description" content="Atlantis Bet: información deportiva, resultados y competiciones.">
@@ -17,10 +17,10 @@
                 alt=""><span>ATLANTIS<b>BET</b></span></a>
         <nav><button data-route="inicio">Inicio</button><button data-route="deportes">Próximos</button><button
                 data-route="en-vivo">En vivo</button><button data-route="resultados">Resultados</button></nav>
-        <div class="actions"><button id="searchBtn" aria-label="Buscar"><svg viewBox="0 0 24 24">
+        <div class="actions"><button id="searchBtn" aria-label="Buscar" hidden><svg viewBox="0 0 24 24">
                     <circle cx="10" cy="10" r="7" />
                     <path d="m15 15 7 7" />
-                </svg></button><button id="favBtn" aria-label="Favoritos"><svg viewBox="0 0 24 24">
+                </svg></button><button id="favBtn" aria-label="Favoritos" hidden><svg viewBox="0 0 24 24">
                     <path d="m12 3 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4-5.7-3-5.7 3 1.1-6.4-4.6-4.5 6.4-.9z" />
                 </svg></button><button data-auth="login">Ingresar</button><button class="primary"
                 data-auth="registro">Registrarse</button><button id="walletBtn" data-account="wallet" hidden><svg
@@ -41,7 +41,20 @@
         <main>
             <section class="hero"><small>FÚTBOL SIN FRONTERAS</small>
                 <h1>La pasión de<br>Sudamérica.</h1>
-                <p>Nuestra tierra. Nuestro fútbol.</p>
+            </section>
+            <section id="promoCarousel" class="promo-carousel" aria-label="Promociones destacadas"
+                style="margin:12px 0 16px;border:1px solid rgba(56,189,248,.28);border-radius:14px;padding:14px 16px;background:linear-gradient(125deg,rgba(14,34,54,.92),rgba(10,22,36,.95))">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
+                    <small style="letter-spacing:.06em;text-transform:uppercase;color:#7dd3fc">PROMOCIONES</small>
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <button type="button" id="promoPrev" aria-label="Promoción anterior"
+                            style="padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.75);color:#e2e8f0;cursor:pointer">‹</button>
+                        <span id="promoDots" style="display:inline-flex;gap:5px;align-items:center"></span>
+                        <button type="button" id="promoNext" aria-label="Siguiente promoción"
+                            style="padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.3);background:rgba(15,23,42,.75);color:#e2e8f0;cursor:pointer">›</button>
+                    </div>
+                </div>
+                <div id="promoSlide"></div>
             </section>
             <div class="toolbar">
                 <div class="filter-toolbar">
@@ -60,15 +73,9 @@
                 <h2 id="heading">Partidos destacados</h2><span class="muted" id="feedStatus">Consultando fuente
                     deportiva…</span>
             </div>
-            <details class="reference-disclosure catalog-disclosure" id="referenceDisclosure">
-                <summary>Información de los pronósticos</summary>
-                <p>los datos
-                    deportivos proceden de API-Football, SportScore y The Odds API.</p>
-            </details>
             <div id="catalogControls" class="catalog-controls" hidden>
-                <div role="group" aria-label="Vista del catálogo"><button id="catalogQuotes" data-catalog-mode="quotes"
-                        aria-pressed="true">Con cuotas</button><button id="catalogAll" data-catalog-mode="all"
-                        aria-pressed="false">Calendario completo</button></div>
+                <div role="group" aria-label="Vista del catálogo"><button id="catalogAll" data-catalog-mode="all"
+                        aria-pressed="true">Calendario completo</button></div>
             </div>
             <div id="matches"></div>
         </main>
@@ -82,9 +89,7 @@
     </div>
     <footer class="footer8">
         <div class="footbrand"><a class="brand" href="#inicio"><img src="assets/images/branding/logo.svg"
-                    alt=""><span>ATLANTIS<b>BET</b></span></a>
-            <p>Nuestra tierra. Nuestro fútbol.</p>
-        </div>
+                    alt=""><span>ATLANTIS<b>BET</b></span></a></div>
         <div>
             <h3>Deportes</h3><button data-route="deportes">Competiciones</button><button data-route="en-vivo">En
                 vivo</button><button data-route="resultados">Resultados</button>
@@ -104,10 +109,10 @@
     </footer><button id="ticketShortcut" data-account="tickets" hidden>▤ Mis tickets</button><button
         id="leagueJumpFloating" data-to-leagues hidden aria-label="Volver a competiciones">↑
         Competiciones</button><button class="help" data-info="Centro de ayuda" aria-label="Centro de ayuda">?</button>
-    <div class="mobilebar"><button data-route="inicio">Inicio</button><button data-route="en-vivo">En
-            vivo</button><button id="mobileSlip" hidden><span class="mobile-slip-label">Mi talón</span><span
-                id="slipCount">0</span><small id="mobileFactor" hidden></small></button><button
-            id="mobileFav">Favoritos</button><button data-route="resultados">Resultados</button></div>
+    <div class="mobilebar"><button data-route="inicio">Inicio</button><button data-route="deportes">Próximos</button><button
+            data-route="en-vivo">En vivo</button><button id="mobileSlip" hidden><span
+                class="mobile-slip-label">Mi talón</span><span id="slipCount">0</span><small id="mobileFactor"
+                hidden></small></button><button data-route="resultados">Resultados</button></div>
     <section id="miniSlip" class="mini-slip" hidden aria-label="Resumen de pronósticos">
         <div class="mini-head"><button id="floatSlip" class="mini-open" aria-label="Abrir talón completo"><span><strong
                         id="floatCount">0</strong><small>Selecciones</small></span><span><strong

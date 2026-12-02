@@ -12,10 +12,33 @@ export const label = { scheduled: 'Programado', live: 'En juego', finished: 'Fin
 export const name = k => leagues.find(x => x[0] === k)?.[1] || k;
 export const img = k => 'assets/images/' + (['lib', 'sud', 'ucl'].includes(k) ? 'leagues/' : 'flags/') + k + '.svg';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-export const safeLogo = s => { try { const u = new URL(s); return u.protocol === 'https:' && ['media.api-sports.io', 'img.thesports.com'].includes(u.hostname) ? u.href : '' } catch { return '' } };
+
+export const safeLogo = s => {
+    const raw = String(s || '').trim();
+    if (!raw) return '';
+    if (/^(\.\/|\/)?assets\/[a-zA-Z0-9_./-]+$/.test(raw)) return raw;
+    try {
+        const u = new URL(raw);
+        if (u.protocol !== 'https:') return '';
+        if (
+            u.hostname.endsWith('.supabase.co') ||
+            ['media.api-sports.io', 'img.thesports.com'].includes(u.hostname)
+        ) {
+            return u.href;
+        }
+        return '';
+    } catch {
+        return '';
+    }
+};
+
 const countries = { Chile: 'cl', Argentina: 'ar', Brazil: 'br', Colombia: 'co', Peru: 'pe', Uruguay: 'uy' };
 const comps = { 13: 'lib', 11: 'sud', 2: 'ucl' };
 const statuses = { NS: 'scheduled', TBD: 'unknown', '1H': 'live', HT: 'live', '2H': 'live', ET: 'live', BT: 'live', P: 'live', LIVE: 'live', FT: 'finished', AET: 'finished', PEN: 'finished', AWD: 'finished', WO: 'finished', PST: 'postponed', SUSP: 'suspended', INT: 'suspended', CANC: 'cancelled', ABD: 'abandoned' };
+
+let lastLoadAt = 0;
+let inflightLoad = null;
+const CACHE_TTL_MS = 20000;
 
 export function buildManualExtraForecasts(extraMarkets) {
     if (!extraMarkets || typeof extraMarkets !== 'object') return [];
@@ -216,13 +239,31 @@ function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
     }
 }
 
-export async function loadSports() {
+async function fetchInBatches(ids, fn, size = 100) {
+    if (!ids.length) return [];
+    const tasks = [];
+    for (let i = 0; i < ids.length; i += size) {
+        tasks.push(fn(ids.slice(i, i + size)));
+    }
+    return Promise.all(tasks);
+}
+
+async function runLoadSports(force = false) {
+    const nowMs = Date.now();
+    if (!force && matches.length > 0 && nowMs - lastLoadAt < CACHE_TTL_MS && !feedError) {
+        return true;
+    }
+
     try {
         const result = [];
-        const now = Date.now();
-        const boundary = new Date(now).toISOString();
-        for (const [from, to, future] of [[boundary, new Date(now + 8 * 86400000).toISOString(), true], [new Date(now - 30 * 86400000).toISOString(), boundary, false]]) {
-            for (let offset = 0; offset < 3000; offset += 500) {
+        const boundary = new Date(nowMs).toISOString();
+        const ranges = [
+            [boundary, new Date(nowMs + 8 * 86400000).toISOString(), true],
+            [new Date(nowMs - 7 * 86400000).toISOString(), boundary, false]
+        ];
+
+        for (const [from, to, future] of ranges) {
+            for (let offset = 0; offset < 2000; offset += 500) {
                 let q = client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
                 q = future ? q.lte('fixture_date', to) : q.lt('fixture_date', to);
                 const { data, error } = await q.order('fixture_date', { ascending: future }).order('fixture_id').range(offset, offset + 499);
@@ -231,36 +272,67 @@ export async function loadSports() {
                 if (data.length < 500) break;
             }
         }
+
         const api = result.map(normalize).filter(Boolean);
+        const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
+        const futureIds = future.map(m => Number(m.id.slice(3)));
+        const active = future.filter(m => !m.calendarOnly);
+        const activeIds = active.map(m => Number(m.id.slice(3)));
+
+        const [
+            oddsResponses,
+            manualResp,
+            manualOddsResp,
+            fallbackResponses,
+            marketsResponses,
+            extraResponses,
+            secondary
+        ] = await Promise.all([
+            fetchInBatches(futureIds, ids =>
+                client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', ids)
+            ),
+            client
+                .from('atl_manual_fixtures')
+                .select('id,country_key,competition,home,away,kickoff,status,home_score,away_score,minute,reference_home,reference_draw,reference_away,max_stake_per_user_clp,archived,updated_at')
+                .eq('archived', false)
+                .then(r => r, e => ({ data: [], error: e })),
+            client
+                .from('atl_sports_odds')
+                .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
+                .eq('bookmaker_id', 999)
+                .then(r => r, e => ({ data: [], error: e })),
+            fetchInBatches(futureIds, ids =>
+                client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids)
+            ),
+            fetchInBatches(activeIds, ids =>
+                client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id', ids)
+            ),
+            fetchInBatches(futureIds, ids =>
+                client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids)
+            ),
+            supplementaryScores()
+        ]);
+
         const allOddsRows = [];
-        const oddsIds = api.filter(m => m.status === 'scheduled' && +m.date > Date.now()).map(m => Number(m.id.slice(3)));
-        for (let offset = 0; offset < oddsIds.length; offset += 50) {
-            const q = await client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', oddsIds.slice(offset, offset + 50));
-            if (q.error) { console.warn('Cuotas del proveedor no disponibles', q.error); continue; }
-            allOddsRows.push(...(q.data || []));
+        for (const q of oddsResponses) {
+            if (q?.error) { console.warn('Cuotas del proveedor no disponibles', q.error); continue; }
+            allOddsRows.push(...(q?.data || []));
         }
 
         let manualRows = [];
-        try {
-            const { data: mData, error: mErr } = await client
-                .from('atl_manual_fixtures')
-                .select('id,country_key,competition,home,away,kickoff,status,home_score,away_score,minute,reference_home,reference_draw,reference_away,max_stake_per_user_clp,archived,updated_at')
-                .eq('archived', false);
-            if (mErr) throw mErr;
-            manualRows = (mData || []).map(normalizeManual).filter(Boolean);
-        } catch (e) { console.warn('Encuentros manuales no disponibles', e); }
+        if (manualResp?.error) {
+            console.warn('Encuentros manuales no disponibles', manualResp.error);
+        } else {
+            manualRows = (manualResp?.data || []).map(normalizeManual).filter(Boolean);
+        }
+
+        if (manualOddsResp?.error) {
+            console.warn('Cuotas manuales adicionales no disponibles', manualOddsResp.error);
+        } else if (Array.isArray(manualOddsResp?.data)) {
+            allOddsRows.push(...manualOddsResp.data);
+        }
 
         const manualById = new Map(manualRows.map(m => [m.id, m]));
-        try {
-            const { data: allManualOdds, error: moErr } = await client
-                .from('atl_sports_odds')
-                .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
-                .eq('bookmaker_id', 999);
-            if (!moErr && Array.isArray(allManualOdds)) {
-                allOddsRows.push(...allManualOdds);
-            }
-        } catch (e) { console.warn('Cuotas manuales adicionales no disponibles', e); }
-
         const mergedOddsById = mergeOddsRows(allOddsRows);
 
         for (const m of api) {
@@ -280,39 +352,42 @@ export async function loadSports() {
             }
         }
 
-        try {
-            const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
-            const byId = new Map();
-            for (let i = 0; i < future.length; i += 50) {
-                const ids = future.slice(i, i + 50).map(m => Number(m.id.slice(3)));
-                const { data, error } = await client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids);
-                if (error) throw error;
-                for (const row of data || []) { const key = 'AF-' + row.fixture_id; const a = byId.get(key) || []; a.push(row); byId.set(key, a); }
+        const fallbackById = new Map();
+        for (const res of fallbackResponses) {
+            if (res?.error) { console.warn('Cuotas complementarias del servidor no disponibles', res.error); continue; }
+            for (const row of res?.data || []) {
+                const key = 'AF-' + row.fixture_id;
+                const list = fallbackById.get(key) || [];
+                list.push(row);
+                fallbackById.set(key, list);
             }
-            for (const m of future) m.serverFallback = byId.get(m.id) || [];
-        } catch (e) { console.warn('Cuotas complementarias del servidor no disponibles', e); }
-        const active = api.filter(m => !m.calendarOnly && m.status === 'scheduled' && +m.date > Date.now());
+        }
+        for (const m of future) m.serverFallback = fallbackById.get(m.id) || [];
+
         const extraRows = new Map();
-        try {
-            for (let i = 0; i < active.length; i += 50) {
-                const ids = active.slice(i, i + 50).map(m => Number(m.id.slice(3)));
-                const q = await client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id', ids);
-                if (q.error) throw q.error;
-                for (const row of q.data || []) extraRows.set('AF-' + row.fixture_id, row);
+        for (const q of marketsResponses) {
+            if (q?.error) { console.warn('Referencias adicionales no disponibles', q.error); continue; }
+            for (const row of q?.data || []) extraRows.set('AF-' + row.fixture_id, row);
+        }
+        for (const m of active) {
+            const row = extraRows.get(m.id);
+            if (row) {
+                m.extraAt = row.provider_updated_at;
+                m.extraForecasts = extraForecasts(row, m);
             }
-        } catch (e) { console.warn('Referencias adicionales no disponibles', e); }
-        for (const m of active) { const row = extraRows.get(m.id); if (row) { m.extraAt = row.provider_updated_at; m.extraForecasts = extraForecasts(row, m); } }
-        try {
-            const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
-            const byId = new Map();
-            for (let i = 0; i < future.length; i += 50) {
-                const ids = future.slice(i, i + 50).map(m => Number(m.id.slice(3)));
-                const { data, error } = await client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids);
-                if (error) throw error;
-                for (const row of data || []) { const key = 'AF-' + row.fixture_id; const a = byId.get(key) || []; a.push(row); byId.set(key, a); }
+        }
+
+        const serverExtraById = new Map();
+        for (const res of extraResponses) {
+            if (res?.error) { console.warn('Mercados complementarios del servidor no disponibles', res.error); continue; }
+            for (const row of res?.data || []) {
+                const key = 'AF-' + row.fixture_id;
+                const list = serverExtraById.get(key) || [];
+                list.push(row);
+                serverExtraById.set(key, list);
             }
-            for (const m of future) m.serverExtra = byId.get(m.id) || [];
-        } catch (e) { console.warn('Mercados complementarios del servidor no disponibles', e); }
+        }
+        for (const m of future) m.serverExtra = serverExtraById.get(m.id) || [];
 
         for (const m of manualRows) {
             for (const [numKey, qRow] of mergedOddsById.entries()) {
@@ -333,7 +408,6 @@ export async function loadSports() {
             }
         }
 
-        const secondary = await supplementaryScores();
         secondaryStatus = secondary.status;
         secondaryDateStatus = secondary.dated;
         const merged = combineSports(api, secondary.rows);
@@ -349,17 +423,30 @@ export async function loadSports() {
                 merged.push(m);
             }
         }
-        for (const m of merged) { if (m.source === 'sportscore' || m.secondaryLive) m.updated = secondary.at ? new Date(secondary.at).toISOString() : null; }
+        for (const m of merged) {
+            if (m.source === 'sportscore' || m.secondaryLive) {
+                m.updated = secondary.at ? new Date(secondary.at).toISOString() : null;
+            }
+        }
         for (const m of merged) m.status = visibleStatus(m);
         merged.sort((a, b) => a.date - b.date);
         matches.splice(0, matches.length, ...merged);
         feedError = null;
+        lastLoadAt = Date.now();
         return true;
     } catch (e) {
         feedError = 'No se pudo consultar la fuente deportiva.';
         console.warn('Fuente deportiva no disponible', e);
         return false;
     }
+}
+
+export async function loadSports(force = false) {
+    if (inflightLoad) return inflightLoad;
+    inflightLoad = runLoadSports(force).finally(() => {
+        inflightLoad = null;
+    });
+    return inflightLoad;
 }
 
 export function detailContent(m, tab = 'Resumen') {

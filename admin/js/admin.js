@@ -1,19 +1,12 @@
 // ============================================================================
-// ATLANTIS ADMIN - PANEL PRINCIPAL (admin/js/admin.js)
-// Incluye vistas administrativas, retiros CLP, puntos ATL y "Cuotas y mercados".
+// BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-
-import {read as readQA,subscribe as subscribeQA,isLocal as localQA} from '../../qa/shared.mjs';
-import {markup as abonosMarkup,mount as mountAbonos} from './abonos-qa.mjs?v=600';
-import {healthMarkup,loadSourceHealth} from './source-health.js?v=420';
-import {secondaryMarkup,initSecondary} from './secondary-source.js?v=750';
-import {historyMarkup,initHistory,invoke as invokeQA} from './checkout-history.js?v=390';
-import {checkoutMarkup,initCheckout} from './checkout-test.js?v=460';
-import {matches,leagues,name,label,loadSports,feedError} from '../../assets/js/data.js?v=810';
-import {showQuota} from './quota.js?v=760';
-import {client} from '../../assets/js/supabase-client.js?v=180';
+import { matches, leagues, name, label, loadSports, feedError } from '../../assets/js/data.js?v=810';
+import { client } from '../../assets/js/supabase-client.js?v=180';
 
 const $ = id => document.getElementById(id);
+const tz = 'America/Santiago';
+
 const icons = {
   home: 'M3 10 12 3l9 7v10H3z M9 20v-7h6v7',
   ball: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M8 9l4-3 4 3-2 5h-4z M12 6V3 M8 9 4 8 M10 14l-4 4 M14 14l4 4 M16 9l4-1',
@@ -21,42 +14,35 @@ const icons = {
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M4 21v-2a8 8 0 0 1 16 0v2',
   shield: 'M12 3 4 6v6c0 4 4 7 8 9 4-2 8-5 8-9V6z',
   chart: 'M4 20V4M4 20h17M8 16v-4m5 4V8m5 8V5',
-  help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9a3 3 0 1 1 4 3c-1 .5-1 1-1 2 M12 17h.01',
-  wallet: 'M3 7h18v11H3z M3 11h18'
+  wallet: 'M3 7h18v11H3z M3 11h18',
+  gift: 'M4 9h16v4H4z M12 9v12M6 13h12v8H6z M12 9c-1.5-2.5-5-2.5-5 0s3.5 1 5 0c1.5-2.5 5-2.5 5 0s-3.5 1-5 0z',
+  coin: 'M12 4a8 5 0 1 0 0 10a8 5 0 0 0 0-10z M4 9v5a8 5 0 0 0 16 0V9 M4 14v5a8 5 0 0 0 16 0v-5',
+  ticket: 'M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4z M12 6v12'
 };
+
 const icon = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
 
-// Estructura de navegación del menú lateral izquierdo
 const groups = [
   ['General', [
     ['resumen', 'Resumen ejecutivo', 'home'],
     ['usuarios', 'Usuarios', 'user'],
-    ['puntos', 'Puntos gratuitos', 'chart'],
-    ['verificaciones', 'Verificaciones', 'shield'],
-    ['auditoria', 'Auditoría', 'list']
+    ['verificaciones', 'Verificaciones', 'shield']
   ]],
   ['Finanzas', [
+    ['bonos', 'Bonos', 'gift'],
+    ['depositos', 'Depósitos', 'coin'],
+    ['tickets', 'Tickets', 'ticket'],
     ['retiros', 'Solicitudes de retiro', 'wallet']
   ]],
   ['Deportes', [
     ['partidos', 'Encuentros', 'ball'],
     ['cuotas', 'Cuotas y mercados', 'chart'],
-    ['competiciones', 'Competiciones', 'list'],
-    ['estadisticas', 'Estadísticas deportivas', 'chart'],
-    ['segunda-fuente', 'Segunda fuente', 'ball']
-  ]],
-  ['Pruebas técnicas', [
-    ['checkout', 'Checkout de prueba', 'shield'],
-    ['pagos-qa', 'Movimientos de prueba', 'chart'],
-    ['abonos-qa', 'Abonos y retiros', 'chart']
-  ]],
-  ['Soporte y seguridad', [
-    ['soporte', 'Centro de ayuda', 'help'],
-    ['configuracion', 'Configuración', 'shield']
+    ['propios', 'Encuentros propios', 'list']
   ]]
 ];
 
 const pages = groups.flatMap(x => x[1]);
+
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '&': '&amp;',
   '<': '&lt;',
@@ -64,23 +50,26 @@ const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({
   '"': '&quot;',
   "'": '&#39;'
 }[c]));
-const status = s => `<span class="tag ${s === 'live' ? 'live' : s === 'scheduled' ? 'pending' : ''}">${label[s] || 'Desconocido'}</span>`;
-const panel = (title, desc, body) => `<section class="panel"><h2>${title}</h2><p>${desc}</p>${body}</section>`;
-const lines = items => items.map(([a, b]) => `<div class="line"><span>${escape(a)}</span><b>${escape(b)}</b></div>`).join('');
-const counts = () => ['scheduled', 'live', 'finished'].map(s => [label[s], matches.filter(m => m.status === s).length]);
-const chart = items => items.map(([k, n]) => `<div class="barrow"><span>${escape(k)}</span><div class="bartrack"><span style="width:${100 * n / Math.max(1, ...items.map(x => x[1]))}%"></span></div><b>${n}</b></div>`).join('');
+
+const fmtCLP = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' }).format(Number(n) || 0);
+const displayDate = d => {
+  if (!d) return '—';
+  const dt = d instanceof Date ? d : new Date(d);
+  if (!Number.isFinite(+dt)) return '—';
+  return new Intl.DateTimeFormat('es-CL', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(dt);
+};
 const dayKey = d => {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' })
+    new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
       .formatToParts(d)
       .map(p => [p.type, p.value])
   );
   return `${parts.year}-${parts.month}-${parts.day}`;
 };
-const displayDate = d => new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'short', timeStyle: 'short' }).format(d);
-const table = rows => `<div class="tablewrap"><table><thead><tr><th>Encuentro</th><th>Competición</th><th>Fecha y hora</th><th>Estado</th><th>Marcador</th></tr></thead><tbody>${rows.map(m => `<tr><td data-label="Encuentro"><b>${escape(m.home)} — ${escape(m.away)}</b><small>${escape(m.id)}</small></td><td data-label="Competición">${escape(m.competition || name(m.league))}</td><td data-label="Fecha y hora">${escape(displayDate(m.date))}</td><td data-label="Estado">${status(m.status)}</td><td data-label="Marcador">${escape(m.score)}</td></tr>`).join('') || '<tr><td colspan="5">Sin coincidencias.</td></tr>'}</tbody></table></div>`;
-const metric = (title, value, k, desc) => `<div class="metric"><span class="symbol">${icon(k)}</span><small>${title}</small><strong>${value}</strong><p>${desc}</p></div>`;
-const fmtCLP = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' }).format(n);
+
+const statusBadge = s => `<span class="tag ${s === 'live' ? 'live' : s === 'scheduled' ? 'pending' : ''}">${escape(label[s] || s || 'Desconocido')}</span>`;
+const panel = (title, desc, body) => `<section class="panel"><h2>${escape(title)}</h2><p>${escape(desc)}</p>${body}</section>`;
+const metric = (title, value, k, desc) => `<div class="metric"><span class="symbol">${icon(k)}</span><small>${escape(title)}</small><strong>${escape(value)}</strong><p>${escape(desc)}</p></div>`;
 
 function notifyAdmin(title, msg) {
   let host = document.getElementById('adminRealtimeToast');
@@ -93,156 +82,336 @@ function notifyAdmin(title, msg) {
   }
   host.innerHTML = `<strong>${escape(title)}</strong><div style="margin-top:4px;opacity:.9">${escape(msg)}</div>`;
   clearTimeout(host._t);
-  host._t = setTimeout(() => host.remove(), 8000);
+  host._t = setTimeout(() => host.remove(), 7000);
 }
 
 let adminRtChannel = null;
 function subscribeAdminRealtime() {
   if (adminRtChannel) return;
-  adminRtChannel = client.channel('admin-finance-rt')
+  adminRtChannel = client.channel('admin-rt-clean')
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'withdrawal_requests' }, payload => {
       const r = payload.new || {};
-      notifyAdmin('Nuevo retiro solicitado', `${fmtCLP(Number(r.amount_clp || 0))} · ${r.bank || ''} (${r.holder_name || ''})`);
-      const box = $('withdrawalsAdminList');
-      if (box && current === 'retiros') void loadWithdrawals(box);
-    })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'mp_deposits' }, payload => {
-      const d = payload.new || {};
-      notifyAdmin('Nuevo movimiento de depósito', `Monto: ${fmtCLP(Number(d.amount_clp || d.amount || 0))}`);
+      notifyAdmin('Nuevo retiro solicitado', `${fmtCLP(r.amount_clp)} · ${r.bank || ''} (${r.holder_name || ''})`);
+      if (current === 'retiros') void loadWithdrawals($('withdrawalsAdminList'));
     })
     .subscribe();
 }
 
 let current = 'resumen';
+let requestNo = 0;
+
 const visit = () => {
   const requested = location.hash.slice(1);
   current = pages.some(x => x[0] === requested) ? requested : 'resumen';
   render();
 };
 
-function render() {
-  const title = pages.find(x => x[0] === current)[1];
-  $('title').textContent = title;
-  $('crumb').textContent = title;
-  $('subtitle').textContent = 'Administración de cuentas y estado operativo del portal.';
-  $('nav').innerHTML = groups.map(([group, items]) => `<div class="navlabel">${group}</div>${items.map(([id, itemTitle, k]) => `<button class="navitem ${id === current ? 'active' : ''}" data-page="${id}" ${id === current ? 'aria-current="page"' : ''}>${icon(k)}${itemTitle}</button>`).join('')}`).join('') + `<div class="navlabel">Operaciones</div><a class="navitem navlink" href="operaciones.html">${icon('list')}Centro de sincronización</a><a class="navitem navlink" href="manuales.html">${icon('ball')}Encuentros propios</a>`;
 
-  let b = '';
+// ============================================================================
+// BLOQUE 2: ROUTER DE VISTAS Y PESTAÑA ENCUENTROS (ESTADO / MARCADOR)
+// ============================================================================
+function render() {
+  const pageTitle = pages.find(x => x[0] === current)[1];
+  $('title').textContent = pageTitle;
+  $('crumb').textContent = pageTitle;
+  $('subtitle').textContent = 'Gestión directa de partidos, cuotas, resultados, bonos, depósitos, tickets y cuentas.';
+
+  $('nav').innerHTML = groups.map(([group, items]) => `
+    <div class="navlabel">${escape(group)}</div>
+    ${items.map(([id, itemTitle, k]) => `
+      <button class="navitem ${id === current ? 'active' : ''}" data-page="${id}" ${id === current ? 'aria-current="page"' : ''}>
+        ${icon(k)}${escape(itemTitle)}
+      </button>
+    `).join('')}
+  `).join('');
+
+  let html = '';
+
   if (current === 'resumen') {
-    b = `<div class="metrics">${metric('Perfiles registrados', '—', 'user', 'Fuente: Supabase')}${metric('Identidades aprobadas', '—', 'shield', 'Fuente: Supabase')}${metric('Revisión pendiente', '—', 'list', 'Fuente: Supabase')}${metric('Acreditado QA', '—', 'chart', 'Últimas 100 órdenes de prueba')}</div><div id="qaPendingOverview" class="notice" role="status"></div><div id="accountOverview" class="notice" role="status">Consultando datos de cuentas…</div><div class="columns overview-graphs">${panel('Verificaciones de identidad', 'Estado de registros de verificación.', '<div id="verifyChart" role="status">Cargando…</div>')}${panel('Movimientos de software QA', 'Últimas 100 órdenes de prueba · no son ingresos.', '<div id="qaOverview" role="status">Cargando…</div><a class="overview-link" href="#pagos-qa">Ver movimientos →</a>')}</div><div class="columns">${panel('Estado de servicios', 'Estado del entorno actual.', lines([['Supabase Auth', 'Sesión validada'], ['Fuente deportiva', feedError ? 'No disponible' : matches.length ? 'Datos importados' : 'Sin datos importados'], ['Revisión documental', 'Validación técnica'], ['Operaciones monetarias', 'Retiros y depósitos CLP']]))}${panel('Áreas de gestión', 'Accesos rápidos.', `<div class="quick-actions"><a href="#retiros">Solicitudes de retiro CLP →</a><a href="#usuarios">Usuarios y perfiles →</a><a href="operaciones.html">Sincronización y revisión documental →</a><a href="#verificaciones">Estado de verificación →</a><a href="#partidos">Calendario deportivo →</a><a href="#cuotas">Cuotas y mercados →</a><a href="manuales.html">Encuentros propios →</a><a href="#auditoria">Auditoría y controles →</a><a href="#pagos-qa">Movimientos de prueba BLACORP →</a></div>`)}</div>${healthMarkup()}${panel('Consumo API-Football', 'Control de solicitudes del servidor.', '<div id="quotaPanel" role="status"></div>')}${panel('Actividad deportiva', 'Registros importados de la fuente deportiva.', chart(counts()))}`;
-  } else if (current === 'retiros') {
-    b = panel('Solicitudes de retiro (CLP)', 'Revisión y gestión de retiros solicitados por usuarios.', `<div class="tools"><button type="button" id="reloadWithdrawalsBtn">Actualizar lista</button></div><div id="withdrawalsAdminList" role="status">Consultando solicitudes de retiro…</div>`);
-  } else if (current === 'puntos') {
-    b = panel('Puntos gratuitos por cuenta', 'Asignación manual de ATL gratuitos, no comprables, transferibles ni canjeables. No existen abonos monetarios ni retiros.', '<div id="recreationAdmin" role="status">Consultando Supabase…</div>');
-  } else if (current === 'segunda-fuente') {
-    b = secondaryMarkup();
-  } else if (current === 'checkout') {
-    b = checkoutMarkup();
-  } else if (current === 'pagos-qa') {
-    b = historyMarkup();
-  } else if (current === 'abonos-qa') {
-    b = abonosMarkup();
+    html = `
+      <div class="metrics">
+        ${metric('Usuarios registrados', '—', 'user', 'Perfiles en Supabase')}
+        ${metric('Verificaciones aprobadas', '—', 'shield', 'Identidad aprobada')}
+        ${metric('Revisión pendiente', '—', 'list', 'Solicitudes por revisar')}
+        ${metric('Encuentros cargados', String(matches.length), 'ball', feedError ? 'Revisar fuente' : 'Catálogo activo')}
+      </div>
+      <div id="accountOverview" class="notice" role="status">Consultando indicadores…</div>
+      <div class="columns">
+        ${panel('Estado del sistema', 'Operación sin API-Football externa.', `
+          <div class="line"><span>Fuente deportiva</span><b>${escape(feedError ? 'Sin datos' : `${matches.length} encuentros`)}</b></div>
+          <div class="line"><span>Cierre de apuestas</span><b>Automático por hora de inicio</b></div>
+          <div class="line"><span>Liquidación de tickets</span><b>Manual al finalizar marcador</b></div>
+        `)}
+        ${panel('Accesos directos', 'Ir directo a operación diaria.', `
+          <div class="quick-actions">
+            <a href="#bonos">Ver bonos activados y rollover →</a>
+            <a href="#depositos">Ver depósitos por usuario →</a>
+            <a href="#tickets">Ver tickets y detalle por usuario →</a>
+            <a href="#propios">Crear o editar encuentros propios →</a>
+            <a href="#cuotas">Editar cuotas y mercados →</a>
+            <a href="#partidos">Ver encuentros y cargar marcadores →</a>
+            <a href="#retiros">Revisar solicitudes de retiro →</a>
+            <a href="#verificaciones">Revisar verificaciones →</a>
+          </div>
+        `)}
+      </div>
+    `;
   } else if (current === 'usuarios' || current === 'verificaciones') {
-    b = panel(current === 'usuarios' ? 'Directorio de perfiles' : 'Estado de verificaciones', 'El nombre de perfil no acredita identidad. La revisión documental se consulta desde Operaciones.', `<div id="accountRows" role="status">Consultando Supabase…</div><p><a href="operaciones.html">Abrir revisión documental privada →</a></p>`);
+    html = panel(
+      current === 'usuarios' ? 'Usuarios registrados' : 'Verificaciones de identidad',
+      current === 'usuarios' ? 'Listado de usuarios y perfiles registrados.' : 'Revisión de solicitudes y documentos.',
+      `<div id="accountRows" role="status">Consultando Supabase…</div>${current === 'verificaciones' ? '<div id="identityReviewsBox" style="margin-top:16px"></div>' : ''}`
+    );
+  } else if (current === 'bonos') {
+    html = panel(
+      'Bonos activados y progreso',
+      'Revisa quién activó cada bono, estado, saldo restante, avance de rollover y tickets jugados.',
+      `<div class="tools"><button type="button" id="reloadBonusesBtn">Actualizar bonos</button></div><div id="bonusesAdminRoot" role="status">Consultando bonos en Supabase…</div>`
+    );
+  } else if (current === 'depositos') {
+    html = panel(
+      'Depósitos por usuario',
+      'Consulta cuándo depositó cada usuario, monto en CLP, estado del pago y referencias.',
+      `<div class="tools"><button type="button" id="reloadDepositsBtn">Actualizar depósitos</button></div><div id="depositsAdminRoot" role="status">Consultando depósitos en Supabase…</div>`
+    );
+  } else if (current === 'tickets') {
+    html = panel(
+      'Tickets de usuarios e inspector por cuenta',
+      'Revisa los tickets jugados, estados, cash outs y filtra o inspecciona toda la actividad de un usuario.',
+      `<div class="tools"><button type="button" id="reloadTicketsBtn">Actualizar tickets</button></div><div id="ticketsAdminRoot" role="status">Consultando tickets en Supabase…</div>`
+    );
+  } else if (current === 'retiros') {
+    html = panel(
+      'Solicitudes de retiro (CLP)',
+      'Aprueba, marca completados o rechaza retiros devolviendo saldo.',
+      `<div class="tools"><button type="button" id="reloadWithdrawalsBtn">Actualizar lista</button></div><div id="withdrawalsAdminList" role="status">Consultando solicitudes de retiro…</div>`
+    );
   } else if (current === 'partidos') {
-    b = panel('Calendario deportivo', 'Filtra por nombre, competición, fecha o estado. <a href="operaciones.html">Importar y actualizar encuentros →</a> · <a href="manuales.html">Encuentros propios →</a>', `<div class="tools"><input id="q" placeholder="Buscar equipo o competición" aria-label="Buscar equipo"><select id="status" aria-label="Estado"><option value="">Todos los estados</option>${Object.keys(label).map(s => `<option value="${s}">${label[s]}</option>`).join('')}</select><label class="date-filter">Desde<input type="date" id="fromDay"></label><label class="date-filter">Hasta<input type="date" id="toDay"></label><button id="clearFilters" type="button">Limpiar filtros</button></div><p id="filterMessage" role="status"></p><div id="results">${table(matches)}</div>`);
+    html = panel(
+      'Encuentros',
+      'Filtra partidos y cambia su estado o carga el marcador final para liquidar tickets.',
+      `
+        <div class="tools">
+          <input id="q" placeholder="Buscar equipo o competición" aria-label="Buscar equipo">
+          <select id="status" aria-label="Estado">
+            <option value="">Todos los estados</option>
+            ${Object.keys(label).map(s => `<option value="${s}">${escape(label[s])}</option>`).join('')}
+          </select>
+          <label class="date-filter">Desde<input type="date" id="fromDay"></label>
+          <label class="date-filter">Hasta<input type="date" id="toDay"></label>
+          <button id="clearFilters" type="button">Limpiar</button>
+        </div>
+        <p id="filterMessage" role="status"></p>
+        <div id="results"></div>
+        <div id="finishMatchBox"></div>
+      `
+    );
   } else if (current === 'cuotas') {
-    b = panel('Cuotas y mercados', 'Revisa y edita cuotas 1X2, Ambos anotan y Total de goles para partidos vigentes de API/feed y manuales.', '<div id="oddsAdminRoot" role="status">Cargando partidos y cuotas…</div>');
-  } else if (current === 'competiciones') {
-    b = panel('Catálogo de competiciones', 'Cantidad de encuentros importados por grupo.', lines([...new Map(matches.map(m => [m.competitionId, m.competition])).entries()].map(([id, n]) => [n, String(matches.filter(m => m.competitionId === id).length)])));
-  } else if (current === 'estadisticas') {
-    b = `<div class="columns">${panel('Encuentros por estado', 'Distribución de encuentros importados.', chart(counts()))}${panel('Encuentros por competición', 'Cantidad de registros importados.', chart(leagues.map(([k, n]) => [n, matches.filter(m => m.league === k).length])))}</div>`;
-  } else {
-    const contents = {
-      usuarios: ['Gestión de cuentas', 'Acceso administrativo no habilitado. No se consultan cuentas ni correos personales.'],
-      verificaciones: ['Revisión de seguridad', 'No se solicitan ni almacenan documentos de identidad en esta vista.'],
-      auditoria: ['Registro de auditoría', 'La auditoría real debe generarse en el servidor y protegerse de cambios no autorizados.'],
-      soporte: ['Centro de ayuda', 'El portal incluye preguntas frecuentes y recuperación de acceso. No se muestran conversaciones privadas.'],
-      configuracion: ['Configuración del panel', 'Esta vista no utiliza credenciales privilegiadas ni permite modificar el servidor.']
-    };
-    const [a, c] = contents[current];
-    b = panel(a, 'Módulo de revisión', `<div class="notice">${c}</div><div class="empty"><a href="operaciones.html">Abrir gestión de información →</a></div>`);
+    html = panel(
+      'Cuotas y mercados',
+      'Edita cuotas 1 / X / 2, Ambos anotan y Total de goles (1.5 a 6.5).',
+      '<div id="oddsAdminRoot" role="status">Cargando partidos y cuotas…</div>'
+    );
+  } else if (current === 'propios') {
+    html = panel(
+      'Encuentros propios',
+      'Crea o edita encuentros personalizados (ligas locales, UFC, etc.), define hora de inicio (cierre automático de apuestas) y cuotas.',
+      '<div id="ownFixturesRoot" role="status">Cargando encuentros propios…</div>'
+    );
   }
 
-  $('content').innerHTML = b;
+  $('content').innerHTML = html;
 
-  if (current === 'retiros') {
+  if (current === 'resumen') {
+    void loadAccounts('resumen');
+  } else if (current === 'usuarios') {
+    void loadAccounts('usuarios');
+  } else if (current === 'verificaciones') {
+    void loadAccounts('verificaciones');
+    void loadIdentityReviews($('identityReviewsBox'));
+  } else if (current === 'bonos') {
+    $('reloadBonusesBtn').onclick = () => void loadBonusesAdmin($('bonusesAdminRoot'));
+    void loadBonusesAdmin($('bonusesAdminRoot'));
+  } else if (current === 'depositos') {
+    $('reloadDepositsBtn').onclick = () => void loadDepositsAdmin($('depositsAdminRoot'));
+    void loadDepositsAdmin($('depositsAdminRoot'));
+  } else if (current === 'tickets') {
+    $('reloadTicketsBtn').onclick = () => void loadTicketsAdmin($('ticketsAdminRoot'));
+    void loadTicketsAdmin($('ticketsAdminRoot'));
+  } else if (current === 'retiros') {
     $('reloadWithdrawalsBtn').onclick = () => void loadWithdrawals($('withdrawalsAdminList'));
     void loadWithdrawals($('withdrawalsAdminList'));
-  }
-  if (current === 'puntos') void loadRecreationAdmin($('recreationAdmin'));
-  if (current === 'cuotas') void loadOddsAdmin($('oddsAdminRoot'));
-  if (current === 'segunda-fuente') initSecondary(matches);
-  if (current === 'checkout') initCheckout();
-  if (current === 'pagos-qa') initHistory();
-  if (current === 'abonos-qa') mountAbonos();
-
-  if (current === 'resumen') {
-    const target = $('qaPendingOverview');
-    if (target) {
-      const refresh = () => {
-        if (!target.isConnected) return;
-        const n = localQA() ? readQA().requests.filter(r => r.status === 'pending').length : 0;
-        target.replaceChildren();
-        if (localQA()) {
-          target.append(document.createTextNode(n + ' solicitudes pendientes de la cuenta ficticia · '));
-          const a = document.createElement('a');
-          a.href = '#abonos-qa';
-          a.textContent = 'Revisar solicitudes';
-          target.append(a);
-        } else {
-          target.hidden = true;
-        }
-      };
-      refresh();
-      const unsubscribe = subscribeQA(() => {
-        if (!target.isConnected) {
-          unsubscribe();
-          return;
-        }
-        refresh();
-      });
-    }
-    showQuota($('quotaPanel'));
-    loadSourceHealth($('sourceHealth'));
-    loadQASummary($('qaOverview'));
-  }
-
-  if (['resumen', 'usuarios', 'verificaciones'].includes(current)) loadAccounts(current);
-
-  if (current === 'partidos') {
-    const filter = () => {
-      const from = $('fromDay').value, to = $('toDay').value;
-      if (from && to && from > to) {
-        $('filterMessage').textContent = 'La fecha inicial no puede ser posterior a la final.';
-        $('results').innerHTML = table([]);
-        return;
-      }
-      const rows = matches.filter(m =>
-        (!from || dayKey(m.date) >= from) &&
-        (!to || dayKey(m.date) <= to) &&
-        (!$('status').value || m.status === $('status').value) &&
-        `${m.home} ${m.away} ${m.competition || name(m.league)}`.toLowerCase().includes($('q').value.trim().toLowerCase())
-      );
-      $('results').innerHTML = table(rows);
-      $('filterMessage').textContent = rows.length + ' encuentros · hora de Santiago';
-    };
-    $('q').oninput = filter;
-    $('status').onchange = filter;
-    $('fromDay').onchange = filter;
-    $('toDay').onchange = filter;
-    $('clearFilters').onclick = () => {
-      for (const id of ['q', 'status', 'fromDay', 'toDay']) $(id).value = '';
-      filter();
-    };
-    filter();
+  } else if (current === 'partidos') {
+    initMatchesTab();
+  } else if (current === 'cuotas') {
+    void loadOddsAdmin($('oddsAdminRoot'));
+  } else if (current === 'propios') {
+    void loadOwnFixtures($('ownFixturesRoot'));
   }
 }
 
+function parseScoreParts(scoreText) {
+  const m = String(scoreText || '').match(/(\d+)\s*[–-]\s*(\d+)/);
+  if (!m) return { home: 0, away: 0 };
+  return { home: Number(m[1]), away: Number(m[2]) };
+}
+
+function initMatchesTab() {
+  let selectedMatch = null;
+
+  const renderFinishBox = () => {
+    const box = $('finishMatchBox');
+    if (!box) return;
+    if (!selectedMatch) {
+      box.innerHTML = '';
+      return;
+    }
+    const parts = parseScoreParts(selectedMatch.score);
+    box.innerHTML = `
+      <section class="panel" style="margin-top:16px;border:1px solid rgba(82,215,209,.4)">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+          <div>
+            <h3 style="margin:0">Gestionar estado / marcador: ${escape(selectedMatch.home)} — ${escape(selectedMatch.away)}</h3>
+            <small>${escape(selectedMatch.competition || name(selectedMatch.league))} · ${escape(displayDate(selectedMatch.date))}</small>
+          </div>
+          <button type="button" id="closeFinishBox">Cerrar</button>
+        </div>
+        <div class="tools" style="margin-top:12px">
+          <label>Estado
+            <select id="matchNextStatus">
+              <option value="scheduled" ${selectedMatch.status === 'scheduled' ? 'selected' : ''}>Programado</option>
+              <option value="live" ${selectedMatch.status === 'live' ? 'selected' : ''}>En juego</option>
+              <option value="finished" ${selectedMatch.status === 'finished' ? 'selected' : ''}>Finalizado (liquidar)</option>
+              <option value="cancelled" ${selectedMatch.status === 'cancelled' ? 'selected' : ''}>Cancelado</option>
+              <option value="postponed" ${selectedMatch.status === 'postponed' ? 'selected' : ''}>Aplazado</option>
+            </select>
+          </label>
+          <label>Goles local <input type="number" id="matchHomeGoals" min="0" max="99" value="${parts.home}" style="width:85px"></label>
+          <label>Goles visita <input type="number" id="matchAwayGoals" min="0" max="99" value="${parts.away}" style="width:85px"></label>
+          <button type="button" id="saveMatchStateBtn">Guardar estado / marcador</button>
+        </div>
+        <p id="matchStateMsg" role="status" class="muted"></p>
+      </section>
+    `;
+
+    $('closeFinishBox').onclick = () => {
+      selectedMatch = null;
+      renderFinishBox();
+    };
+
+    $('saveMatchStateBtn').onclick = async () => {
+      const nextSt = $('matchNextStatus').value;
+      const hg = Number($('matchHomeGoals').value);
+      const ag = Number($('matchAwayGoals').value);
+      if (!Number.isInteger(hg) || hg < 0 || !Number.isInteger(ag) || ag < 0) {
+        $('matchStateMsg').textContent = 'Ingresa marcadores válidos (0 o mayor).';
+        return;
+      }
+
+      const btn = $('saveMatchStateBtn');
+      btn.disabled = true;
+      try {
+        const isManual = selectedMatch.source === 'manual' && selectedMatch.rawManualId;
+        const fixtureKey = isManual
+          ? String(selectedMatch.rawManualId)
+          : String(selectedMatch.id || '').replace(/\D+/g, '');
+
+        if (!fixtureKey) throw new Error('ID de partido inválido.');
+
+        const { error: stateErr } = await client.rpc('atl_admin_set_fixture_state', {
+          p_source: isManual ? 'manual' : 'feed',
+          p_fixture_key: fixtureKey,
+          p_status: nextSt,
+          p_home_goals: hg,
+          p_away_goals: ag
+        });
+        if (stateErr) throw stateErr;
+
+        if (nextSt === 'finished') {
+          await client.rpc('atl_finish_fixture', {
+            p_fixture_id: fixtureKey,
+            p_home_goals: hg,
+            p_away_goals: ag,
+            p_match_status: 'finished'
+          });
+        }
+
+        await loadSports(true);
+        notifyAdmin('Partido actualizado', `${selectedMatch.home} — ${selectedMatch.away} (${hg} - ${ag})`);
+        selectedMatch = null;
+        renderFinishBox();
+        filter();
+      } catch (err) {
+        $('matchStateMsg').textContent = err.message || 'No se pudo actualizar el partido.';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  };
+
+  const drawTable = rows => {
+    $('results').innerHTML = `
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Encuentro</th><th>Competición</th><th>Fecha y hora</th><th>Estado</th><th>Marcador</th><th>Acción</th></tr>
+          </thead>
+          <tbody>
+            ${rows.map((m, idx) => `
+              <tr>
+                <td data-label="Encuentro"><b>${escape(m.home)} — ${escape(m.away)}</b><small>${escape(m.id)}</small></td>
+                <td data-label="Competición">${escape(m.competition || name(m.league))}</td>
+                <td data-label="Fecha y hora">${escape(displayDate(m.date))}</td>
+                <td data-label="Estado">${statusBadge(m.status)}</td>
+                <td data-label="Marcador">${escape(m.score)}</td>
+                <td data-label="Acción"><button type="button" class="edit-match-btn" data-ridx="${idx}">Estado / Marcador</button></td>
+              </tr>
+            `).join('') || '<tr><td colspan="6">Sin coincidencias.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    $('results').querySelectorAll('.edit-match-btn').forEach(b => {
+      b.onclick = () => {
+        selectedMatch = rows[Number(b.dataset.ridx)];
+        renderFinishBox();
+        $('finishMatchBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+    });
+  };
+
+  const filter = () => {
+    const from = $('fromDay').value, to = $('toDay').value;
+    if (from && to && from > to) {
+      $('filterMessage').textContent = 'La fecha inicial no puede ser posterior a la final.';
+      drawTable([]);
+      return;
+    }
+    const rows = matches.filter(m =>
+      (!from || dayKey(m.date) >= from) &&
+      (!to || dayKey(m.date) <= to) &&
+      (!$('status').value || m.status === $('status').value) &&
+      `${m.home} ${m.away} ${m.competition || name(m.league)}`.toLowerCase().includes($('q').value.trim().toLowerCase())
+    );
+    drawTable(rows);
+    $('filterMessage').textContent = `${rows.length} encuentros · hora de Santiago`;
+  };
+
+  $('q').oninput = filter;
+  $('status').onchange = filter;
+  $('fromDay').onchange = filter;
+  $('toDay').onchange = filter;
+  $('clearFilters').onclick = () => {
+    for (const id of ['q', 'status', 'fromDay', 'toDay']) $(id).value = '';
+    filter();
+  };
+  filter();
+}
+
+
 // ============================================================================
-// FUNCIÓN PRINCIPAL DE CUOTAS Y MERCADOS (#cuotas)
-// - Incluye líneas de Total de goles: 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5.
-// - Mantiene cuotas manuales aunque la API no entregue ese mercado o línea.
+// BLOQUE 3: PESTAÑA CUOTAS Y MERCADOS
 // ============================================================================
 async function loadOddsAdmin(root) {
   if (!root) return;
@@ -259,30 +428,15 @@ async function loadOddsAdmin(root) {
     return;
   }
 
-  // Mezcla de cuotas de API y cuotas manuales (bookmaker_id = 999):
-  // Si existe fila manual (999), toma sus valores y conserva extra_markets.
   const oddsByFixture = new Map();
   for (const r of (oddsRows || [])) {
     const prev = oddsByFixture.get(r.fixture_id);
-    if (!prev) {
-      oddsByFixture.set(r.fixture_id, { ...r });
-    } else if (Number(r.bookmaker_id) === 999) {
+    if (!prev || Number(r.bookmaker_id) === 999) {
       oddsByFixture.set(r.fixture_id, {
         ...prev,
         ...r,
-        home: r.home ?? prev.home,
-        draw: r.draw ?? prev.draw,
-        away: r.away ?? prev.away,
-        extra_markets: {
-          ...(prev.extra_markets || {}),
-          ...(r.extra_markets || {})
-        }
+        extra_markets: { ...(prev?.extra_markets || {}), ...(r.extra_markets || {}) }
       });
-    } else if (Number(prev.bookmaker_id) === 999) {
-      prev.extra_markets = {
-        ...(r.extra_markets || {}),
-        ...(prev.extra_markets || {})
-      };
     }
   }
 
@@ -294,11 +448,7 @@ async function loadOddsAdmin(root) {
     const od = oddsByFixture.get(numId);
     const ex = od?.extra_markets || {};
     const ts = m.date ? new Date(m.date).getTime() : 0;
-    const isFinished =
-      m.status === 'finished' ||
-      m.status === 'cancelled' ||
-      m.status === 'abandoned' ||
-      (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
+    const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
     const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
 
     return {
@@ -311,42 +461,27 @@ async function loadOddsAdmin(root) {
       started,
       isFinished,
       statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
-      home: od?.home ?? m.odds?.home ?? '',
-      draw: od?.draw ?? m.odds?.draw ?? '',
-      away: od?.away ?? m.odds?.away ?? '',
+      home: od?.home ?? '',
+      draw: od?.draw ?? '',
+      away: od?.away ?? '',
       extraMarkets: ex
     };
   });
 
-  const manualLabels = {
-    scheduled: 'Programado',
-    live: 'En juego',
-    finished: 'Finalizado',
-    postponed: 'Aplazado',
-    suspended: 'Suspendido',
-    cancelled: 'Cancelado',
-    abandoned: 'Abandonado'
-  };
-
   const manualItems = (manualRows || []).map(mf => {
     const ts = mf.kickoff ? new Date(mf.kickoff).getTime() : 0;
-    const isFinished =
-      mf.status === 'finished' ||
-      mf.status === 'cancelled' ||
-      mf.status === 'abandoned' ||
-      (ts > 0 && ts < cutoffPastMs && mf.status !== 'live');
+    const isFinished = mf.status === 'finished' || mf.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && mf.status !== 'live');
     const started = mf.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
-
     return {
       source: 'manual',
       key: mf.id,
       title: `${mf.home} — ${mf.away}`,
-      league: mf.competition || 'Manual',
+      league: mf.competition || 'Propio',
       ts,
       dateText: ts > 0 ? displayDate(new Date(ts)) : '—',
       started,
       isFinished,
-      statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : (manualLabels[mf.status] || mf.status)),
+      statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
       home: mf.reference_home ?? '',
       draw: mf.reference_draw ?? '',
       away: mf.reference_away ?? '',
@@ -354,20 +489,11 @@ async function loadOddsAdmin(root) {
     };
   });
 
-  const seen = new Set();
-  const all = [...manualItems, ...feedItems]
-    .filter(it => {
-      const sig = `${it.source}|${it.title.toLowerCase()}|${it.dateText}`;
-      if (seen.has(sig)) return false;
-      seen.add(sig);
-      return true;
-    })
-    .sort((a, b) => {
-      if (a.isFinished !== b.isFinished) return a.isFinished ? 1 : -1;
-      return (a.ts || Number.MAX_SAFE_INTEGER) - (b.ts || Number.MAX_SAFE_INTEGER);
-    });
+  const all = [...manualItems, ...feedItems].sort((a, b) => {
+    if (a.isFinished !== b.isFinished) return a.isFinished ? 1 : -1;
+    return (a.ts || Number.MAX_SAFE_INTEGER) - (b.ts || Number.MAX_SAFE_INTEGER);
+  });
 
-  // Todas las líneas de Total de goles solicitadas
   const goalLines = ['1.5', '2.0', '2.5', '3.0', '3.5', '4.0', '4.5', '5.0', '5.5', '6.0', '6.5'];
   let page = 0;
   const pageSize = 25;
@@ -391,46 +517,40 @@ async function loadOddsAdmin(root) {
     const goalsObj = ex.total_goals || {};
 
     host.innerHTML = `
-      <section class="panel" style="margin-top:14px;border:1px solid rgba(69,207,201,.35)">
+      <section class="panel" style="margin-top:14px;border:1px solid rgba(82,215,209,.4)">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
           <div>
             <h3 style="margin:0">Editar cuotas: ${escape(selectedItem.title)}</h3>
             <small>${escape(selectedItem.league)} · ${escape(selectedItem.dateText)} · ${escape(selectedItem.statusText)}</small>
           </div>
-          <button type="button" id="closeOddsEditor">Cerrar editor</button>
+          <button type="button" id="closeOddsEditor">Cerrar</button>
         </div>
 
-        <h4 style="margin:14px 0 6px">1. Resultado del partido (1 / X / 2)</h4>
+        <h4 style="margin:14px 0 6px">1. Resultado (1 / X / 2)</h4>
         <div class="tools">
-          <label>Local (1) <input type="text" inputmode="decimal" id="edHome" value="${escape(selectedItem.home)}" placeholder="Ej. 2.10" style="width:90px"></label>
-          <label>Empate (X) <input type="text" inputmode="decimal" id="edDraw" value="${escape(selectedItem.draw)}" placeholder="Ej. 3.20" style="width:90px"></label>
-          <label>Visita (2) <input type="text" inputmode="decimal" id="edAway" value="${escape(selectedItem.away)}" placeholder="Ej. 3.40" style="width:90px"></label>
+          <label>Local (1) <input type="text" inputmode="decimal" id="edHome" value="${escape(selectedItem.home)}" style="width:90px"></label>
+          <label>Empate (X) <input type="text" inputmode="decimal" id="edDraw" value="${escape(selectedItem.draw)}" style="width:90px"></label>
+          <label>Visita (2) <input type="text" inputmode="decimal" id="edAway" value="${escape(selectedItem.away)}" style="width:90px"></label>
         </div>
 
         <h4 style="margin:14px 0 6px">2. Ambos anotan</h4>
         <div class="tools">
-          <label>Sí anotan ambos <input type="text" inputmode="decimal" id="edBttsYes" value="${escape(ex.btts_yes ?? '')}" placeholder="Ej. 1.80" style="width:90px"></label>
-          <label>No anotan ambos <input type="text" inputmode="decimal" id="edBttsNo" value="${escape(ex.btts_no ?? '')}" placeholder="Ej. 1.95" style="width:90px"></label>
+          <label>Sí anotan ambos <input type="text" inputmode="decimal" id="edBttsYes" value="${escape(ex.btts_yes ?? '')}" style="width:90px"></label>
+          <label>No anotan ambos <input type="text" inputmode="decimal" id="edBttsNo" value="${escape(ex.btts_no ?? '')}" style="width:90px"></label>
         </div>
 
-        <h4 style="margin:14px 0 6px">3. Total de goles (elige las líneas que quieras cargar)</h4>
+        <h4 style="margin:14px 0 6px">3. Total de goles</h4>
         <div class="tablewrap">
           <table>
-            <thead>
-              <tr>
-                <th>Línea de goles</th>
-                <th>Más de (cuota)</th>
-                <th>Menos de (cuota)</th>
-              </tr>
-            </thead>
+            <thead><tr><th>Línea</th><th>Más de</th><th>Menos de</th></tr></thead>
             <tbody>
               ${goalLines.map(line => {
                 const rowG = goalsObj[line] || {};
                 return `
                   <tr data-goal-line="${escape(line)}">
                     <td><b>Total goles ${escape(line)}</b></td>
-                    <td><input type="text" inputmode="decimal" class="g-over" value="${escape(rowG.over ?? '')}" placeholder="Ej. 1.85" style="width:95px"></td>
-                    <td><input type="text" inputmode="decimal" class="g-under" value="${escape(rowG.under ?? '')}" placeholder="Ej. 1.90" style="width:95px"></td>
+                    <td><input type="text" inputmode="decimal" class="g-over" value="${escape(rowG.over ?? '')}" style="width:95px"></td>
+                    <td><input type="text" inputmode="decimal" class="g-under" value="${escape(rowG.under ?? '')}" style="width:95px"></td>
                   </tr>
                 `;
               }).join('')}
@@ -439,7 +559,7 @@ async function loadOddsAdmin(root) {
         </div>
 
         <div class="tools" style="margin-top:14px">
-          <button type="button" id="saveAllOddsBtn">Guardar todas las cuotas</button>
+          <button type="button" id="saveAllOddsBtn">Guardar cuotas</button>
         </div>
       </section>
     `;
@@ -457,7 +577,7 @@ async function loadOddsAdmin(root) {
       const bn = parseOdd(host.querySelector('#edBttsNo').value);
 
       if ([h, d, a, by, bn].some(v => Number.isNaN(v)) || h == null || a == null) {
-        alert('Revisa las cuotas: Local y Visita son obligatorias (mayores a 1.00) y cualquier cuota cargada debe ser mayor a 1.00.');
+        alert('Revisa las cuotas: Local y Visita son obligatorias (mayores a 1.00).');
         return;
       }
 
@@ -467,7 +587,7 @@ async function loadOddsAdmin(root) {
         const ov = parseOdd(tr.querySelector('.g-over').value);
         const un = parseOdd(tr.querySelector('.g-under').value);
         if (Number.isNaN(ov) || Number.isNaN(un)) {
-          alert(`Revisa las cuotas de Total de goles (${lineKey}): deben ser mayores a 1.00.`);
+          alert(`Revisa la línea ${lineKey}: cuotas deben ser mayores a 1.00.`);
           return;
         }
         if (ov != null || un != null) {
@@ -494,12 +614,11 @@ async function loadOddsAdmin(root) {
           p_extra_markets: extraMarkets
         });
         if (error) throw error;
-
         selectedItem.home = h;
         selectedItem.draw = d ?? '';
         selectedItem.away = a;
         selectedItem.extraMarkets = extraMarkets;
-        notifyAdmin('Cuotas guardadas', `${selectedItem.title} · 1X2 y mercados actualizados`);
+        notifyAdmin('Cuotas guardadas', selectedItem.title);
         renderList();
       } catch (err) {
         alert(err.message || 'No se pudieron guardar las cuotas.');
@@ -513,26 +632,18 @@ async function loadOddsAdmin(root) {
     <div class="tools">
       <input id="oddsSearch" placeholder="Buscar equipo o competición…">
       <select id="oddsSourceFilter">
-        <option value="">Todos los orígenes</option>
-        <option value="feed">API / Feed</option>
-        <option value="manual">Manuales</option>
+        <option value="">Todos</option>
+        <option value="feed">Partidos</option>
+        <option value="manual">Propios</option>
       </select>
       <label style="display:inline-flex;align-items:center;gap:6px">
-        <input type="checkbox" id="showFinishedOdds"> Mostrar ya finalizados
+        <input type="checkbox" id="showFinishedOdds"> Mostrar finalizados
       </label>
     </div>
     <p id="oddsMsg" role="status"></p>
     <div class="tablewrap">
       <table>
-        <thead>
-          <tr>
-            <th>Encuentro</th>
-            <th>Estado</th>
-            <th>1 / X / 2</th>
-            <th>Mercados extra</th>
-            <th>Acción</th>
-          </tr>
-        </thead>
+        <thead><tr><th>Encuentro</th><th>Estado</th><th>1 / X / 2</th><th>Mercados extra</th><th>Acción</th></tr></thead>
         <tbody id="oddsTbody"></tbody>
       </table>
     </div>
@@ -572,11 +683,11 @@ async function loadOddsAdmin(root) {
           <td><b>${escape(it.title)}</b><br><small>${escape(it.league)} · ${escape(it.dateText)}</small></td>
           <td><span class="tag ${it.started && !it.isFinished ? 'live' : (!it.isFinished ? 'pending' : '')}">${escape(it.statusText)}</span></td>
           <td><b>${escape(b1x2)}</b></td>
-          <td>${extraCount ? `${extraCount} mercado(s) extra` : 'Solo 1X2'}</td>
+          <td>${extraCount ? `${extraCount} extra` : 'Solo 1X2'}</td>
           <td><button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button></td>
         </tr>
       `;
-    }).join('') || '<tr><td colspan="5">No hay encuentros vigentes para mostrar con ese filtro.</td></tr>';
+    }).join('') || '<tr><td colspan="5">No hay encuentros para mostrar.</td></tr>';
 
     root.querySelectorAll('.edit-odds-row-btn').forEach(btn => {
       btn.onclick = () => {
@@ -599,231 +710,975 @@ async function loadOddsAdmin(root) {
   renderList();
 }
 
-async function loadQASummary(root) {
+
+// ============================================================================
+// BLOQUE 4: PESTAÑA ENCUENTROS PROPIOS
+// ============================================================================
+async function loadOwnFixtures(root) {
   if (!root) return;
-  let busy = false;
-  const update = async () => {
-    if (busy || !root.isConnected) return;
-    busy = true;
-    try {
-      const data = await invokeQA({ action: 'list' });
-      if (!root.isConnected) return;
-      const rows = Array.isArray(data.orders) ? data.orders : [];
-      const approved = rows.filter(r => r.status === 'processed' && r.detail === 'accredited');
-      const pending = rows.filter(r => ['created', 'pending', 'action_required', 'in_process'].includes(r.status));
-      const notified = rows.filter(r => r.webhook_at).length;
-      const total = approved.reduce((a, r) => a + (Number(r.paid_amount) || 0), 0);
-      root.innerHTML = chart([['Acreditadas', approved.length], ['Pendientes', pending.length], ['Otros estados', rows.length - approved.length - pending.length]]) + `<div class="qa-overview-total"><span>Acreditado QA</span><strong>${escape(fmtCLP(total))}</strong></div><p class="muted">${notified} de ${rows.length} órdenes con notificación recibida.</p>`;
-      const metricEl = document.querySelectorAll('.metrics .metric strong')[3];
-      if (metricEl) metricEl.textContent = fmtCLP(total);
-    } catch {
-      if (root.isConnected) root.textContent = 'No se pudo consultar el historial QA.';
-    } finally {
-      busy = false;
-    }
+  root.textContent = 'Cargando encuentros propios…';
+  let editingId = null;
+
+  const toLocalInput = iso => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (!Number.isFinite(+d)) return '';
+    return new Date(+d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   };
-  await update();
-  const timer = setInterval(() => {
-    if (!root.isConnected) {
-      clearInterval(timer);
+
+  const renderPage = async () => {
+    const { data, error } = await client
+      .from('atl_manual_fixtures')
+      .select('id,country_key,competition,home,away,kickoff,status,home_score,away_score,reference_home,reference_draw,reference_away,max_stake_per_user_clp,archived')
+      .eq('archived', false)
+      .order('kickoff', { ascending: false })
+      .limit(100);
+
+    if (!root.isConnected) return;
+    if (error) {
+      root.textContent = 'No se pudieron cargar los encuentros propios.';
       return;
     }
-    if (!document.hidden) void update();
-  }, 30000);
+
+    const rows = data || [];
+    root.innerHTML = `
+      <form id="ownFixtureForm" class="panel" style="margin-bottom:16px">
+        <h3 id="ownFormTitle" style="margin-top:0">Nuevo encuentro propio</h3>
+        <div class="tools">
+          <label>País / grupo
+            <select name="country_key" required>
+              ${leagues.map(([k, n]) => `<option value="${escape(k)}">${escape(n)}</option>`).join('')}
+            </select>
+          </label>
+          <label>Competición / evento <input name="competition" required placeholder="Ej. Liga local o UFC"></label>
+          <label>Local <input name="home" required></label>
+          <label>Visita <input name="away" required></label>
+          <label>Hora inicio <input name="kickoff" type="datetime-local" required></label>
+          <label>Estado
+            <select name="status">
+              <option value="scheduled">Programado</option>
+              <option value="live">En juego</option>
+              <option value="finished">Finalizado</option>
+              <option value="cancelled">Cancelado</option>
+            </select>
+          </label>
+        </div>
+        <div class="tools">
+          <label>Cuota 1 <input name="reference_home" type="number" step="0.01" min="1.01" style="width:95px"></label>
+          <label>Cuota X <input name="reference_draw" type="number" step="0.01" min="1.01" style="width:95px"></label>
+          <label>Cuota 2 <input name="reference_away" type="number" step="0.01" min="1.01" style="width:95px"></label>
+          <label>Tope por cuenta CLP <input name="max_stake_per_user_clp" type="number" min="500" step="100" style="width:130px"></label>
+          <label>Goles local <input name="home_score" type="number" min="0" max="99" style="width:80px"></label>
+          <label>Goles visita <input name="away_score" type="number" min="0" max="99" style="width:80px"></label>
+        </div>
+        <div class="tools">
+          <button type="submit">Guardar encuentro</button>
+          <button type="button" id="resetOwnForm">Limpiar</button>
+        </div>
+        <p id="ownFormMsg" role="status" class="muted"></p>
+      </form>
+
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Encuentro</th><th>Competición</th><th>Inicio</th><th>Estado</th><th>1/X/2</th><th>Acciones</th></tr></thead>
+          <tbody>
+            ${rows.map((r, idx) => `
+              <tr>
+                <td><b>${escape(r.home)} — ${escape(r.away)}</b><small>${escape(r.home_score ?? '—')} : ${escape(r.away_score ?? '—')}</small></td>
+                <td>${escape(r.competition)}</td>
+                <td>${escape(displayDate(new Date(r.kickoff)))}</td>
+                <td>${escape(label[r.status] || r.status)}</td>
+                <td>${escape([r.reference_home, r.reference_draw, r.reference_away].filter(v => v != null).join(' / ') || '—')}</td>
+                <td>
+                  <button type="button" class="own-edit-btn" data-oidx="${idx}">Editar</button>
+                  <button type="button" class="own-del-btn" data-oidx="${idx}">Archivar</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="6">Sin encuentros propios registrados.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
+
+    const form = root.querySelector('#ownFixtureForm');
+    const clearForm = () => {
+      editingId = null;
+      form.reset();
+      root.querySelector('#ownFormTitle').textContent = 'Nuevo encuentro propio';
+    };
+
+    root.querySelector('#resetOwnForm').onclick = clearForm;
+
+    root.querySelectorAll('.own-edit-btn').forEach(btn => {
+      btn.onclick = () => {
+        const r = rows[Number(btn.dataset.oidx)];
+        editingId = r.id;
+        for (const k of ['country_key', 'competition', 'home', 'away', 'status', 'reference_home', 'reference_draw', 'reference_away', 'max_stake_per_user_clp', 'home_score', 'away_score']) {
+          if (form.elements[k]) form.elements[k].value = r[k] ?? '';
+        }
+        form.elements.kickoff.value = toLocalInput(r.kickoff);
+        root.querySelector('#ownFormTitle').textContent = 'Editar encuentro propio';
+        form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+    });
+
+    root.querySelectorAll('.own-del-btn').forEach(btn => {
+      btn.onclick = async () => {
+        const r = rows[Number(btn.dataset.oidx)];
+        if (!confirm(`¿Archivar "${r.home} — ${r.away}"?`)) return;
+        const { error: delErr } = await client
+          .from('atl_manual_fixtures')
+          .update({ archived: true })
+          .eq('id', r.id);
+        if (delErr) {
+          alert(delErr.message);
+          return;
+        }
+        if (editingId === r.id) clearForm();
+        await loadSports(true);
+        await renderPage();
+      };
+    });
+
+    form.onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const numOrNull = v => {
+        const s = String(v ?? '').trim();
+        if (!s) return null;
+        const n = Number(s);
+        return Number.isFinite(n) ? n : NaN;
+      };
+
+      const payload = {
+        country_key: String(fd.get('country_key') || 'cl'),
+        competition: String(fd.get('competition') || '').trim(),
+        home: String(fd.get('home') || '').trim(),
+        away: String(fd.get('away') || '').trim(),
+        kickoff: new Date(String(fd.get('kickoff') || '')).toISOString(),
+        status: String(fd.get('status') || 'scheduled'),
+        reference_home: numOrNull(fd.get('reference_home')),
+        reference_draw: numOrNull(fd.get('reference_draw')),
+        reference_away: numOrNull(fd.get('reference_away')),
+        max_stake_per_user_clp: numOrNull(fd.get('max_stake_per_user_clp')),
+        home_score: numOrNull(fd.get('home_score')),
+        away_score: numOrNull(fd.get('away_score'))
+      };
+
+      const btn = form.querySelector('[type=submit]');
+      btn.disabled = true;
+      try {
+        const q = editingId
+          ? client.from('atl_manual_fixtures').update(payload).eq('id', editingId).select('id')
+          : client.from('atl_manual_fixtures').insert(payload).select('id');
+        const { error: saveErr } = await q;
+        if (saveErr) throw saveErr;
+        if (payload.status === 'finished' && payload.home_score != null && payload.away_score != null && editingId) {
+          await client.rpc('atl_finish_fixture', {
+            p_fixture_id: String(editingId),
+            p_home_goals: payload.home_score,
+            p_away_goals: payload.away_score,
+            p_match_status: 'finished'
+          });
+        }
+        clearForm();
+        await loadSports(true);
+        root.querySelector('#ownFormMsg').textContent = 'Encuentro guardado.';
+        await renderPage();
+      } catch (err) {
+        root.querySelector('#ownFormMsg').textContent = err.message || 'No se pudo guardar.';
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  };
+
+  await renderPage();
 }
 
-let requestNo = 0;
+
+// ============================================================================
+// BLOQUE 5: USUARIOS, BONOS, DEPÓSITOS, TICKETS Y RETIROS
+// ============================================================================
+async function fetchProfilesMap(userIds = []) {
+  const uniqueIds = [...new Set((userIds || []).filter(Boolean).map(String))];
+  const map = new Map();
+  let query = client.from('profiles').select('id,display_name,country,created_at').limit(200);
+  if (uniqueIds.length) {
+    query = client.from('profiles').select('id,display_name,country,created_at').in('id', uniqueIds);
+  }
+  const { data } = await query;
+  for (const p of (data || [])) {
+    map.set(String(p.id), p);
+  }
+  return map;
+}
+
+function renderUserCell(userId, profilesMap, explicitName = '') {
+  const uid = String(userId || '');
+  const p = profilesMap?.get(uid);
+  const nameText = String(explicitName || p?.display_name || '').trim();
+  if (!uid) return '—';
+  if (!nameText) return `<span style="font-family:ui-monospace,monospace;font-size:11.5px">${escape(uid)}</span>`;
+  return `<b>${escape(nameText)}</b><small style="display:block;color:var(--muted);font-family:ui-monospace,monospace;font-size:11px;margin-top:2px;word-break:break-all">${escape(uid)}</small>`;
+}
+
+function userSearchText(userId, profilesMap, explicitName = '') {
+  const uid = String(userId || '').toLowerCase();
+  const nameText = String(explicitName || profilesMap?.get(uid)?.display_name || '').toLowerCase();
+  return `${nameText} ${uid}`.trim();
+}
+
+function humanStatusTag(rawStatus) {
+  const s = String(rawStatus || '').toLowerCase();
+  const map = {
+    active: ['Activo', 'live'],
+    completed: ['Completado', 'live'],
+    approved: ['Aprobado', 'live'],
+    accredited: ['Acreditado', 'live'],
+    won: ['Ganado', 'live'],
+    open: ['Pendiente', 'pending'],
+    pending: ['Pendiente', 'pending'],
+    cashed_out: ['Cash out', ''],
+    cancelled: ['Cancelado', ''],
+    expired: ['Expirado', ''],
+    lost: ['Perdido', ''],
+    rejected: ['Rechazado', '']
+  };
+  const [text, cls] = map[s] || [rawStatus || '—', ''];
+  return `<span class="tag ${cls}">${escape(text)}</span>`;
+}
+
+function resolveLegState(legItem, fallbackTicketStatus = '') {
+  if (!legItem || typeof legItem !== 'object') {
+    const fb = String(fallbackTicketStatus || '').toLowerCase();
+    if (fb === 'cashed_out') return { label: 'Cash out', cls: '' };
+    if (fb === 'won') return { label: 'Ganada', cls: 'live' };
+    if (fb === 'lost') return { label: 'Perdida', cls: '' };
+    return { label: 'Pendiente', cls: 'pending' };
+  }
+
+  if (legItem.won === true) return { label: 'Ganada', cls: 'live' };
+  if (legItem.won === false) return { label: 'Perdida', cls: '' };
+
+  const raw = [
+    legItem.outcome,
+    legItem.result,
+    legItem.status,
+    legItem.state,
+    legItem.legStatus,
+    legItem.leg_status,
+    legItem.match_outcome,
+    legItem.matchStatus,
+    legItem.match_status
+  ].find(v => v !== undefined && v !== null && String(v).trim() !== '');
+
+  const code = String(raw || '').trim().toLowerCase();
+  const map = {
+    won: ['Ganada', 'live'],
+    win: ['Ganada', 'live'],
+    winner: ['Ganada', 'live'],
+    ganada: ['Ganada', 'live'],
+    ganado: ['Ganada', 'live'],
+    lost: ['Perdida', ''],
+    lose: ['Perdida', ''],
+    loser: ['Perdida', ''],
+    perdida: ['Perdida', ''],
+    perdido: ['Perdida', ''],
+    void: ['Anulada', ''],
+    refund: ['Devuelta', ''],
+    cancelled: ['Cancelada', ''],
+    canceled: ['Cancelada', ''],
+    cashed_out: ['Cash out', ''],
+    cash_out: ['Cash out', ''],
+    open: ['Pendiente', 'pending'],
+    pending: ['Pendiente', 'pending'],
+    scheduled: ['Pendiente', 'pending'],
+    live: ['En juego', 'live'],
+    in_play: ['En juego', 'live']
+  };
+
+  if (map[code]) {
+    const [label, cls] = map[code];
+    return { label, cls };
+  }
+
+  const fb = String(fallbackTicketStatus || '').toLowerCase();
+  if (fb === 'cashed_out') return { label: 'Cash out', cls: '' };
+  if (fb === 'won') return { label: 'Ganada', cls: 'live' };
+  if (fb === 'lost') return { label: 'Perdida', cls: '' };
+
+  return { label: raw ? String(raw) : 'Pendiente', cls: 'pending' };
+}
+
+function renderLegStateBadge(stateObj) {
+  return `<span class="tag ${escape(stateObj.cls || '')}" style="margin-left:6px;vertical-align:middle">${escape(stateObj.label)}</span>`;
+}
+
+function getTicketLegs(rec) {
+  return Array.isArray(rec?.items) ? rec.items : [];
+}
+
+function resolveTicketTotalOdd(rec) {
+  const candidates = [
+    rec?.calculation?.totalOdd,
+    rec?.calculation?.total_odd,
+    rec?.totalOdd,
+    rec?.total_odd,
+    rec?.odd,
+    rec?.odds
+  ];
+  for (const c of candidates) {
+    const n = Number(c);
+    if (Number.isFinite(n) && n > 1) return n.toFixed(2);
+  }
+  const items = getTicketLegs(rec);
+  const legOdds = items.map(it => Number(it?.odd ?? it?.price ?? it?.factor)).filter(n => Number.isFinite(n) && n > 0);
+  if (legOdds.length) {
+    const prod = legOdds.reduce((a, b) => a * b, 1);
+    if (prod > 1) return prod.toFixed(2);
+  }
+  return '—';
+}
+
+function renderTicketLegsList(rec, fallbackTicketStatus = '') {
+  const items = getTicketLegs(rec);
+  if (!items.length) {
+    return `<div style="color:var(--muted);font-size:12px">No hay selecciones guardadas en el registro de este ticket.</div>`;
+  }
+  return items.map(it => {
+    const home = it.home || 'Local';
+    const away = it.away || 'Visita';
+    const pick = it.pick || it.selection || '—';
+    const market = it.market || it.market_name || '';
+    const rawOdd = Number(it.odd ?? it.price ?? it.factor);
+    const odd = Number.isFinite(rawOdd) && rawOdd > 0 ? `@${rawOdd.toFixed(2)}` : '';
+    const legState = resolveLegState(it, fallbackTicketStatus);
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);font-size:12.5px">
+        <div>
+          <div style="font-weight:600">${escape(home)} vs ${escape(away)}${renderLegStateBadge(legState)}</div>
+          <div style="color:#45cfc9;font-size:12px;margin-top:3px">${escape(pick)}${market ? ` · <span style="color:var(--muted)">${escape(market)}</span>` : ''}</div>
+        </div>
+        <div style="font-weight:700;white-space:nowrap">${escape(odd)}${renderLegStateBadge(legState)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderTicketDetailPanelHtml(ticketRow) {
+  if (!ticketRow) {
+    return `<div style="height:100%;min-height:180px;display:flex;align-items:center;justify-content:center;text-align:center;padding:18px;border-radius:8px;border:1px dashed rgba(255,255,255,.12);color:var(--muted);font-size:12.5px">Haz clic en <b>Ver detalle</b> en cualquier ticket de la izquierda para ver aquí sus partidos y datos.</div>`;
+  }
+  const rec = ticketRow.record || {};
+  const stCode = String(ticketRow.outcome || ticketRow.status || '').toLowerCase();
+  const modeText = rec?.calculation?.mode === 'combo' ? 'Combinada' : 'Simple';
+  const totalOddStr = resolveTicketTotalOdd(rec);
+
+  return `
+    <div style="padding:12px 14px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.09);display:grid;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div>
+          <strong style="font-size:13.5px">#${escape(String(ticketRow.id || '').slice(0, 8).toUpperCase())}</strong>
+          <span style="color:var(--muted);font-size:12px;margin-left:6px">${escape(modeText)}</span>
+        </div>
+        ${humanStatusTag(stCode)}
+      </div>
+      <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)">
+        <span>Apostado: <b style="color:var(--text)">${escape(fmtCLP(ticketRow.stake_clp))}</b></span>
+        <span>Pago / Cash out: <b style="color:var(--text)">${escape(fmtCLP(ticketRow.payout_clp))}</b></span>
+        <span>Cuota total: <b style="color:var(--text)">${escape(totalOddStr)}</b></span>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted)">ID completo: <span style="font-family:ui-monospace,monospace;color:var(--text)">${escape(ticketRow.id || '—')}</span></div>
+      <div style="display:grid;gap:7px">
+        ${renderTicketLegsList(rec, stCode)}
+      </div>
+    </div>
+  `;
+}
+
+function parseBonusTicketsList(rawTickets, ticketsById) {
+  if (!Array.isArray(rawTickets)) return [];
+  return rawTickets.map((t, i) => {
+    let rawId = '';
+    let stakeNum = NaN;
+    let st = '';
+    if (t && typeof t === 'object') {
+      rawId = String(t.ticket_id || t.id || t.ticketId || '').trim();
+      stakeNum = Number(t.stake_clp ?? t.amount_clp ?? t.used);
+      st = String(t.status || t.outcome || '').trim();
+    } else {
+      rawId = String(t || '').trim();
+    }
+
+    const matchedTicket = rawId
+      ? (ticketsById.get(rawId) || [...ticketsById.values()].find(tk => String(tk.id || '').startsWith(rawId)))
+      : null;
+
+    const finalId = String(matchedTicket?.id || rawId || '').trim();
+    const finalStake = Number.isFinite(stakeNum) && stakeNum > 0
+      ? stakeNum
+      : (matchedTicket && Number.isFinite(Number(matchedTicket.stake_clp)) ? Number(matchedTicket.stake_clp) : NaN);
+    const finalStatus = st || String(matchedTicket?.outcome || matchedTicket?.status || '').trim();
+
+    return {
+      idx: i,
+      code: finalId ? `#${finalId.slice(0, 8).toUpperCase()}` : `Ticket ${i + 1}`,
+      fullId: finalId,
+      stake: Number.isFinite(finalStake) ? fmtCLP(finalStake) : '—',
+      status: finalStatus,
+      ticketRow: matchedTicket || null
+    };
+  });
+}
+
+function renderBonusTicketsExpandRow(rawTickets, detailId, ticketsById) {
+  const list = parseBonusTicketsList(rawTickets, ticketsById);
+  if (!list.length) return '';
+
+  const sidePanelId = `${detailId}_sideDetail`;
+
+  const rowsHtml = list.map((item, i) => {
+    const hasDetail = Boolean(item.ticketRow);
+    return `
+      <tr>
+        <td style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.06);font-family:ui-monospace,monospace;font-size:12px;white-space:nowrap"><b>${escape(item.code)}</b></td>
+        <td style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.06);white-space:nowrap"><b>${escape(item.stake)}</b></td>
+        <td style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.06);white-space:nowrap">${item.status ? humanStatusTag(item.status) : '<span class="muted">—</span>'}</td>
+        <td style="padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.06);white-space:nowrap;text-align:right">
+          ${hasDetail
+            ? `<button type="button" class="bonus-single-ticket-btn" data-bonus-row="${escape(detailId)}" data-ticket-idx="${i}" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:7px;padding:4px 8px;font-size:11.5px;cursor:pointer">Ver detalle</button>`
+            : '<span class="muted" style="font-size:11px">Sin detalle</span>'}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  return `
+    <tr id="${escape(detailId)}" hidden style="background:rgba(255,255,255,.02)">
+      <td colspan="7">
+        <div style="padding:12px;border-left:3px solid #45cfc9;border-radius:8px;background:rgba(255,255,255,.02);display:grid;grid-template-columns:minmax(320px,460px) minmax(280px,1fr);gap:14px;align-items:start">
+          <div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Tickets asociados al bono (${list.length})</div>
+            <div style="max-height:260px;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:8px">
+              <table style="width:100%;border-collapse:collapse;font-size:12px">
+                <thead>
+                  <tr style="background:rgba(255,255,255,.03);color:var(--muted);font-size:11px;text-transform:uppercase">
+                    <th style="padding:7px 10px;text-align:left">Ticket</th>
+                    <th style="padding:7px 10px;text-align:left">Monto</th>
+                    <th style="padding:7px 10px;text-align:left">Estado</th>
+                    <th style="padding:7px 10px;text-align:right">Detalle</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          </div>
+          <div id="${escape(sidePanelId)}">
+            ${renderTicketDetailPanelHtml(null)}
+          </div>
+        </div>
+      </td>
+    </tr>
+  `;
+}
+
+function miniKpiRow(cards) {
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:12px 0">${cards.map(([lbl, val]) => `<div style="padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)"><small style="display:block;color:var(--muted);font-size:11px">${escape(lbl)}</small><strong style="font-size:15px">${escape(val)}</strong></div>`).join('')}</div>`;
+}
+
 async function loadAccounts(view) {
-  const request = ++requestNo, target = view === 'resumen' ? 'accountOverview' : 'accountRows';
+  const request = ++requestNo;
+  const target = view === 'resumen' ? 'accountOverview' : 'accountRows';
   try {
     const { data: auth, error: ae } = await client.auth.getUser();
     if (ae || auth?.user?.app_metadata?.atlantis_admin !== true) throw Error('Permiso administrativo no disponible');
     const { data: allowed, error: pe } = await client.rpc('atlantis_admin_read_enabled');
-    if (pe || allowed !== true) throw Error('Ejecuta la configuración SQL de V0.20 para habilitar lectura administrativa.');
+    if (pe || allowed !== true) throw Error('Permiso administrativo no habilitado.');
+
     if (view === 'resumen') {
-      const results = await Promise.all([
+      const [usersCount, approvedCount, pendingCount, pendingWithdrawals, bonRows, depRows, ticRows] = await Promise.all([
         client.from('profiles').select('id', { count: 'exact', head: true }),
         client.from('verification_status').select('user_id', { count: 'exact', head: true }).eq('identity_status', 'approved'),
         client.from('verification_status').select('user_id', { count: 'exact', head: true }).eq('identity_status', 'pending'),
-        client.from('verification_status').select('user_id', { count: 'exact', head: true }).eq('identity_status', 'rejected')
+        client.from('withdrawal_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        client.rpc('atl_admin_list_bonuses'),
+        client.rpc('atl_admin_list_deposits'),
+        client.rpc('atl_admin_list_tickets')
       ]);
-      if (results.some(r => r.error)) throw Error('No se pudo consultar los indicadores.');
       if (request !== requestNo || current !== view) return;
-      document.querySelectorAll('.metrics .metric strong').forEach((n, i) => {
-        if (i < 3) n.textContent = String(results[i].count ?? '—');
-      });
-      if ($('verifyChart')) $('verifyChart').innerHTML = chart([['Aprobadas', results[1].count ?? 0], ['Pendientes', results[2].count ?? 0], ['Rechazadas', results[3].count ?? 0]]);
-      $(target).textContent = 'Conexión de lectura activa · Indicadores de perfiles y verificaciones existentes. Las solicitudes documentales de prueba se revisan en Operaciones.';
+      const strongs = document.querySelectorAll('.metrics .metric strong');
+      if (strongs[0]) strongs[0].textContent = String(usersCount.count ?? '—');
+      if (strongs[1]) strongs[1].textContent = String(approvedCount.count ?? '—');
+      if (strongs[2]) strongs[2].textContent = String(pendingCount.count ?? '—');
+      if (strongs[3]) strongs[3].textContent = String(matches.length);
+      const activeBonuses = (bonRows.data || []).filter(b => b.bonus_status === 'active').length;
+      const depositsTotal = (depRows.data || []).length;
+      const ticketsTotal = (ticRows.data || []).length;
+      if ($(target)) {
+        $(target).textContent = `Usuarios: ${usersCount.count ?? 0} · Bonos activos: ${activeBonuses} · Depósitos: ${depositsTotal} · Tickets: ${ticketsTotal} · Retiros pendientes: ${pendingWithdrawals.count ?? 0}`;
+      }
       return;
     }
-    const pageSize = 25;
-    let page = 0;
-    const query = async () => {
-      const tableName = view === 'usuarios' ? 'profiles' : 'verification_status', cols = view === 'usuarios' ? 'id,display_name,country' : 'user_id,identity_status,age_verified', key = view === 'usuarios' ? 'id' : 'user_id';
-      const { data, error, count } = await client.from(tableName).select(cols, { count: 'exact' }).order(key).range(page * pageSize, (page + 1) * pageSize - 1);
-      if (error) throw Error('No fue posible consultar los registros.');
-      if (request !== requestNo || current !== view || !$(target)) return;
-      const users = view === 'usuarios';
-      const headers = users ? ['Nombre de perfil', 'País', 'Identificador'] : ['Identificador', 'Identidad', 'Mayoría de edad'];
-      const rows = (data || []).map(r => users ? [r.display_name && r.display_name.toLowerCase() !== 'usuario' ? r.display_name : 'Nombre pendiente', r.country || 'Sin indicar', r.id] : [r.user_id, ({ pending: 'Pendiente', approved: 'Aprobada', rejected: 'Rechazada' }[r.identity_status] || r.identity_status || 'Sin información'), r.age_verified ? 'Verificada' : 'No verificada']);
-      $(target).innerHTML = `<p class="account-count">${count ?? 0} registros · página ${page + 1}</p><div class="tablewrap"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr>${row.map((cell, i) => `<td data-label="${headers[i]}">${escape(cell)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="3">No hay registros.</td></tr>'}</tbody></table></div><div class="pagination"><button id="prevAccounts" ${page === 0 ? 'disabled' : ''}>Anterior</button><button id="nextAccounts" ${((page + 1) * pageSize >= (count ?? 0)) ? 'disabled' : ''}>Siguiente</button></div>`;
-      $('prevAccounts').onclick = () => { page--; query().catch(fail); };
-      $('nextAccounts').onclick = () => { page++; query().catch(fail); };
-    };
-    const fail = e => { if (request === requestNo && current === view && $(target)) $(target).textContent = e.message; };
-    await query();
+
+    const tableName = view === 'usuarios' ? 'profiles' : 'verification_status';
+    const cols = view === 'usuarios' ? 'id,display_name,country,created_at' : 'user_id,identity_status,age_verified';
+    const orderCol = view === 'usuarios' ? 'id' : 'user_id';
+    const { data, error, count } = await client.from(tableName).select(cols, { count: 'exact' }).order(orderCol).limit(50);
+    if (error) throw Error('No fue posible consultar los registros.');
+    if (request !== requestNo || current !== view || !$(target)) return;
+
+    const isUsers = view === 'usuarios';
+    const headers = isUsers ? ['Nombre', 'País', 'ID'] : ['Usuario', 'Identidad', 'Edad'];
+    const rows = (data || []).map(r => isUsers
+      ? [r.display_name || 'Sin nombre', r.country || '—', r.id]
+      : [r.user_id, r.identity_status || '—', r.age_verified ? 'Verificada' : 'Pendiente']
+    );
+
+    $(target).innerHTML = `
+      <p class="account-count">${count ?? 0} registros</p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr>${headers.map(h => `<th>${escape(h)}</th>`).join('')}</tr></thead>
+          <tbody>
+            ${rows.map(row => `<tr>${row.map((cell, i) => `<td data-label="${escape(headers[i])}">${escape(cell)}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="3">Sin registros.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    `;
   } catch (e) {
     if (request === requestNo && current === view && $(target)) $(target).textContent = e.message;
   }
 }
 
-$('nav').onclick = e => {
-  const b = e.target.closest('[data-page]');
-  if (b) {
-    location.hash = b.dataset.page;
-    document.body.classList.remove('nav-open');
-    $('navToggle').setAttribute('aria-expanded', 'false');
-  }
-};
-$('navToggle').onclick = () => {
-  $('navToggle').setAttribute('aria-expanded', String(document.body.classList.toggle('nav-open')));
-};
-document.addEventListener('click', e => {
-  if (document.body.classList.contains('nav-open') && !$('sidebar').contains(e.target) && !$('navToggle').contains(e.target)) {
-    document.body.classList.remove('nav-open');
-    $('navToggle').setAttribute('aria-expanded', 'false');
-  }
-});
-$('refresh').onclick = async () => {
-  const view = current, scroll = window.scrollY, ids = ['q', 'status', 'fromDay', 'toDay'], values = Object.fromEntries(ids.map(id => [id, $(id)?.value]));
-  await loadSports();
-  if (view !== current) return;
-  render();
-  if (view === 'partidos') {
-    for (const id of ids) if ($(id) && values[id] != null) $(id).value = values[id];
-    $('q').dispatchEvent(new Event('input'));
-  }
-  window.scrollTo(0, scroll);
-};
-window.addEventListener('hashchange', visit);
-await loadSports();
-subscribeAdminRealtime();
-visit();
+async function loadBonusesAdmin(root) {
+  if (!root) return;
+  root.textContent = 'Cargando bonos activados…';
+  try {
+    const [bonusesRes, ticketsRes] = await Promise.all([
+      client.rpc('atl_admin_list_bonuses'),
+      client.rpc('atl_admin_list_tickets')
+    ]);
+    if (bonusesRes.error) throw bonusesRes.error;
+    if (!root.isConnected) return;
 
-async function loadRecreationAdmin(root) {
-  let page = 0, user = '';
-  let grantRequest = null;
-  const renderRows = async () => {
-    try {
-      const { data: allowed, error: pe } = await client.rpc('atlantis_admin_read_enabled');
-      if (pe || allowed !== true) throw Error('Permiso administrativo no disponible.');
-      let q = client.from('atl_recreation_accounts').select('user_id,balance,created_at', { count: 'exact' }).order('created_at', { ascending: false }).order('user_id');
-      if (user) q = q.eq('user_id', user);
-      const { data, error, count } = await q.range(page * 25, page * 25 + 24);
-      if (error) throw error;
-      if (!root.isConnected) return;
-      const rows = data || [];
-      root.innerHTML = `<section class="panel"><h3>Asignar recompensa ATL</h3><p>Solo puntos gratuitos, sin valor económico. La asignación queda auditada.</p><form id="grantFreePoints"><div class="tools"><label>UUID del usuario<input name="user" required placeholder="Identificador completo" value="${escape(user)}"></label><label>Cantidad ATL<input name="amount" type="number" min="1" max="100000" step="1" required></label></div><label>Motivo<input name="reason" required minlength="5" maxlength="180" placeholder="Motivo de la asignación"></label><div class="tools"><button type="submit">Asignar puntos</button><button type="button" id="grantHistory">Historial de recompensas</button></div><p id="grantStatus" role="status"></p></form><div id="grantRows"></div></section><div class="tools"><input id="recreationUser" placeholder="UUID de usuario (opcional)" value="${escape(user)}"><button id="recreationSearch">Buscar</button><button id="recreationClear">Limpiar</button></div><p>${count ?? 0} cuentas · página ${page + 1}</p><div class="tablewrap"><table><thead><tr><th>Usuario</th><th>ATL gratuitos</th><th>Fecha de alta</th><th>Actividad</th></tr></thead><tbody>${rows.map(r => `<tr><td>${escape(r.user_id)}</td><td>${escape(r.balance)}</td><td>${escape(displayDate(new Date(r.created_at)))}</td><td><button data-rec-user="${escape(r.user_id)}">Ver tickets</button> <button data-rec-movements="${escape(r.user_id)}">Movimientos</button> <button data-rec-grant="${escape(r.user_id)}">Asignar ATL</button></td></tr>`).join('') || '<tr><td colspan="4">Sin registros.</td></tr>'}</tbody></table></div><div class="pagination"><button id="recPrev" ${page === 0 ? 'disabled' : ''}>Anterior</button><button id="recNext" ${(page + 1) * 25 >= (count ?? 0) ? 'disabled' : ''}>Siguiente</button></div><div id="recTickets" role="status"></div>`;
-      const form = root.querySelector('#grantFreePoints');
-      form.onsubmit = async e => {
-        e.preventDefault();
-        const f = new FormData(form), target = String(f.get('user')).trim(), amount = Number(f.get('amount')), reason = String(f.get('reason')).trim(), msg = root.querySelector('#grantStatus'), btn = form.querySelector('[type=submit]');
-        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(target) || !Number.isSafeInteger(amount) || amount < 1 || amount > 100000 || reason.length < 5 || reason.length > 180) {
-          msg.textContent = 'Revisa el UUID, cantidad y motivo.';
-          return;
-        }
-        const signature = JSON.stringify([target, amount, reason]);
-        if (!grantRequest || grantRequest.signature !== signature) {
-          if (!confirm(`Asignar ${amount} ATL gratuitos a ${target}?`)) return;
-          grantRequest = { signature, id: crypto.randomUUID() };
-        }
-        btn.disabled = true;
-        try {
-          const r = await client.rpc('atl_recreation_grant_free_points', { p_id: grantRequest.id, p_user: target, p_amount: amount, p_reason: reason });
-          if (r.error) throw r.error;
-          grantRequest = null;
-          user = target;
-          page = 0;
-          await renderRows();
-          const result = root.querySelector('#grantStatus');
-          if (result) result.textContent = (r.data.duplicate ? 'Asignación ya registrada. ' : 'Asignación registrada: +' + amount.toLocaleString('es-CL') + ' ATL. ') + 'Saldo: ' + Number(r.data.balance).toLocaleString('es-CL') + ' ATL.';
-          void root.querySelector('#grantHistory').onclick();
-        } catch (err) {
-          msg.textContent = 'No se pudo confirmar: ' + String(err.message || 'error') + '. Reintenta con los mismos datos para evitar duplicados.';
-        } finally {
-          btn.disabled = false;
-        }
-      };
-      root.querySelector('#grantHistory').onclick = async () => {
-        const dest = root.querySelector('#grantRows');
-        dest.textContent = 'Consultando…';
-        const r = await client.from('atl_recreation_grants').select('id,user_id,admin_id,amount,reason,created_at').order('created_at', { ascending: false }).limit(50);
-        if (!dest.isConnected) return;
-        if (r.error) { dest.textContent = 'Historial no disponible. Comprueba el SQL V74.'; return; }
-        dest.innerHTML = '<h3>Últimas 50 asignaciones</h3>' + lines((r.data || []).map(x => [x.user_id + ' · ' + x.reason, '+' + x.amount + ' ATL · ' + displayDate(new Date(x.created_at)) + ' · Admin ' + x.admin_id]));
-      };
-      root.querySelector('#recreationSearch').onclick = () => {
-        const input = root.querySelector('#recreationUser').value.trim();
-        if (input && !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(input)) {
-          root.querySelector('#recTickets').textContent = 'Ingresa un UUID válido.';
-          return;
-        }
-        user = input;
-        page = 0;
-        void renderRows();
-      };
-      root.querySelector('#recreationClear').onclick = () => { user = ''; page = 0; void renderRows(); };
-      root.querySelector('#recPrev').onclick = () => { page--; void renderRows(); };
-      root.querySelector('#recNext').onclick = () => { page++; void renderRows(); };
-      root.querySelectorAll('[data-rec-grant]').forEach(btn => btn.onclick = () => { form.elements.user.value = btn.dataset.recGrant; form.elements.amount.focus(); form.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
-      root.querySelectorAll('[data-rec-movements]').forEach(btn => btn.onclick = async () => {
-        const target = root.querySelector('#recTickets');
-        target.textContent = 'Consultando movimientos…';
-        const r = await client.from('atl_recreation_movements').select('id,amount,label,created_at,ticket').eq('user_id', btn.dataset.recMovements).order('created_at', { ascending: false }).limit(50);
-        if (!target.isConnected) return;
-        if (r.error) { target.textContent = 'No se pudieron consultar los movimientos.'; return; }
-        target.innerHTML = '<h3>Movimientos de la cuenta</h3>' + ((r.data || []).length ? lines(r.data.map(x => [x.label + ' · ' + displayDate(new Date(x.created_at)), (x.amount > 0 ? '+' : '') + Number(x.amount).toLocaleString('es-CL') + ' ATL'])) : '<p>Sin movimientos.</p>');
-      });
-      root.querySelectorAll('[data-rec-user]').forEach(btn => btn.onclick = async () => {
-        const target = root.querySelector('#recTickets');
-        target.textContent = 'Consultando tickets…';
-        const r = await client.from('atl_recreation_tickets').select('id,created_at,closed,record').eq('user_id', btn.dataset.recUser).order('created_at', { ascending: false }).limit(50);
-        if (!target.isConnected) return;
-        if (r.error) { target.textContent = 'No se pudo consultar tickets.'; return; }
-        target.innerHTML = '<h3>Últimos 50 tickets</h3>' + lines((r.data || []).map(t => [t.id.slice(0, 8) + ' · ' + displayDate(new Date(t.created_at)), (t.closed ? 'Resuelto' : 'Pendiente') + ' · ' + (t.record?.items?.length ?? 0) + ' selecciones']));
-      });
-    } catch (e) {
-      if (root.isConnected) root.textContent = 'No se pudo cargar puntos. Comprueba la instalación SQL y los permisos administrativos.';
+    const rows = Array.isArray(bonusesRes.data) ? bonusesRes.data : [];
+    const ticketRows = Array.isArray(ticketsRes.data) ? ticketsRes.data : [];
+    const ticketsById = new Map();
+    for (const tk of ticketRows) {
+      if (tk?.id) ticketsById.set(String(tk.id), tk);
     }
-  };
-  await renderRows();
+
+    const profilesMap = await fetchProfilesMap(rows.map(r => r.user_id));
+
+    const activeCount = rows.filter(r => r.bonus_status === 'active').length;
+    const activeBalance = rows.filter(r => r.bonus_status === 'active').reduce((acc, r) => acc + (Number(r.bonus_balance_clp) || 0), 0);
+
+    root.innerHTML = `
+      ${miniKpiRow([
+        ['Bonos totales', String(rows.length)],
+        ['Bonos activos', String(activeCount)],
+        ['Saldo bono activo', fmtCLP(activeBalance)]
+      ])}
+      <div class="tools">
+        <input id="bonusSearch" placeholder="Buscar usuario, código o ID…" aria-label="Buscar bono">
+        <select id="bonusStatusFilter" aria-label="Estado de bono">
+          <option value="">Todos los estados</option>
+          <option value="active">Activo</option>
+          <option value="completed">Completado</option>
+          <option value="cancelled">Cancelado</option>
+          <option value="expired">Expirado</option>
+        </select>
+      </div>
+      <p id="bonusCountMsg" role="status" class="muted"></p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Usuario</th>
+              <th>Bono / Código</th>
+              <th>Estado</th>
+              <th>Saldo bono</th>
+              <th>Rollover</th>
+              <th>Tickets</th>
+              <th>Activado</th>
+            </tr>
+          </thead>
+          <tbody id="bonusTbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    const paint = () => {
+      const q = root.querySelector('#bonusSearch').value.trim().toLowerCase();
+      const st = root.querySelector('#bonusStatusFilter').value;
+      const filtered = rows.filter(r => {
+        const uTxt = userSearchText(r.user_id, profilesMap, r.display_name);
+        const hay = `${uTxt} ${r.promo_code || ''} ${r.source_type || ''} ${r.bonus_id || ''}`.toLowerCase();
+        return (!st || r.bonus_status === st) && (!q || hay.includes(q));
+      });
+
+      const parsedByRow = new Map();
+
+      root.querySelector('#bonusCountMsg').textContent = `${filtered.length} bonos mostrados`;
+      root.querySelector('#bonusTbody').innerHTML = filtered.map((r, idx) => {
+        const done = Number(r.rollover_completed_clp || 0);
+        const target = Number(r.rollover_target_clp || 0);
+        const rem = r.rollover_remaining_clp != null ? Number(r.rollover_remaining_clp) : Math.max(0, target - done);
+        const pct = target > 0 ? Math.min(100, Math.round((done / target) * 100)) : 0;
+        const codeText = r.promo_code ? `${r.promo_code}` : (r.source_type || 'Bono');
+        const detailId = `bonusTicketsRow_${idx}`;
+        const parsedList = parseBonusTicketsList(r.tickets_played, ticketsById);
+        parsedByRow.set(detailId, parsedList);
+        const hasList = parsedList.length > 0;
+        const countLabel = Array.isArray(r.tickets_played)
+          ? `${parsedList.length} ${parsedList.length === 1 ? 'ticket' : 'tickets'}`
+          : String(Number.isFinite(Number(r.tickets_played)) ? Number(r.tickets_played) : 0);
+
+        const ticketsCell = hasList
+          ? `<button type="button" class="bonus-tickets-toggle" data-bonus-target="${escape(detailId)}" data-count="${escape(String(parsedList.length))}">Ver tickets (${escape(String(parsedList.length))}) ▾</button>`
+          : `<span class="muted">${escape(countLabel)}</span>`;
+
+        return `
+          <tr>
+            <td>${renderUserCell(r.user_id, profilesMap, r.display_name)}</td>
+            <td><b>${escape(codeText)}</b><small style="display:block;color:var(--muted);margin-top:2px">${escape(r.source_type || 'promo')} · Cuota mín. ${escape(r.min_simple_odd ?? '1.50')} / ${escape(r.min_combo_leg_odd ?? '1.30')}</small></td>
+            <td style="white-space:nowrap">${humanStatusTag(r.bonus_status)}</td>
+            <td style="white-space:nowrap"><b>${escape(fmtCLP(r.bonus_balance_clp))}</b></td>
+            <td style="min-width:170px">
+              <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><b>${pct}%</b><span>${escape(fmtCLP(done))} / ${escape(fmtCLP(target))}</span></div>
+              <div style="height:6px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;margin:5px 0"><div style="height:100%;width:${pct}%;background:#45cfc9"></div></div>
+              <small style="color:var(--muted)">Restante: ${escape(fmtCLP(rem))}</small>
+            </td>
+            <td style="white-space:nowrap">${ticketsCell}</td>
+            <td style="white-space:nowrap">${escape(displayDate(r.created_at))}</td>
+          </tr>
+          ${hasList ? renderBonusTicketsExpandRow(r.tickets_played, detailId, ticketsById) : ''}
+        `;
+      }).join('') || '<tr><td colspan="7">Sin bonos registrados.</td></tr>';
+
+      root.querySelectorAll('.bonus-tickets-toggle').forEach(btn => {
+        btn.onclick = () => {
+          const detRow = root.querySelector(`#${CSS.escape(btn.dataset.bonusTarget)}`);
+          if (!detRow) return;
+          detRow.hidden = !detRow.hidden;
+          const cnt = btn.dataset.count || '';
+          btn.textContent = detRow.hidden ? `Ver tickets (${cnt}) ▾` : 'Ocultar ▴';
+        };
+      });
+
+      root.querySelectorAll('.bonus-single-ticket-btn').forEach(btn => {
+        btn.onclick = () => {
+          const rowId = btn.dataset.bonusRow || '';
+          const tIdx = Number(btn.dataset.ticketIdx);
+          const list = parsedByRow.get(rowId) || [];
+          const picked = list[tIdx];
+          const sideBox = root.querySelector(`#${CSS.escape(`${rowId}_sideDetail`)}`);
+          if (!sideBox || !picked?.ticketRow) return;
+          sideBox.innerHTML = renderTicketDetailPanelHtml(picked.ticketRow);
+        };
+      });
+    };
+
+    root.querySelector('#bonusSearch').oninput = paint;
+    root.querySelector('#bonusStatusFilter').onchange = paint;
+    paint();
+  } catch (e) {
+    if (root.isConnected) root.textContent = e.message || 'No se pudieron cargar los bonos.';
+  }
+}
+
+async function loadDepositsAdmin(root) {
+  if (!root) return;
+  root.textContent = 'Cargando depósitos de usuarios…';
+  try {
+    const { data, error } = await client.rpc('atl_admin_list_deposits');
+    if (error) throw error;
+    if (!root.isConnected) return;
+
+    const rows = Array.isArray(data) ? data : [];
+    const profilesMap = await fetchProfilesMap(rows.map(r => r.user_id));
+
+    const approvedRows = rows.filter(r => ['approved', 'accredited'].includes(String(r.status || '').toLowerCase()));
+    const totalApprovedClp = approvedRows.reduce((acc, r) => acc + (Number(r.amount_clp) || 0), 0);
+
+    root.innerHTML = `
+      ${miniKpiRow([
+        ['Depósitos totales', String(rows.length)],
+        ['Aprobados', String(approvedRows.length)],
+        ['Monto aprobado', fmtCLP(totalApprovedClp)]
+      ])}
+      <div class="tools">
+        <input id="depositSearch" placeholder="Buscar usuario, referencia o pago…" aria-label="Buscar depósito">
+        <select id="depositStatusFilter" aria-label="Estado de depósito">
+          <option value="">Todos los estados</option>
+          <option value="approved">Aprobado</option>
+          <option value="pending">Pendiente</option>
+          <option value="rejected">Rechazado</option>
+          <option value="cancelled">Cancelado</option>
+        </select>
+      </div>
+      <p id="depositCountMsg" role="status" class="muted"></p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Usuario</th>
+              <th>Monto</th>
+              <th>Estado</th>
+              <th>Referencia / Pago</th>
+              <th>Fecha depósito</th>
+            </tr>
+          </thead>
+          <tbody id="depositTbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    const paint = () => {
+      const q = root.querySelector('#depositSearch').value.trim().toLowerCase();
+      const st = root.querySelector('#depositStatusFilter').value;
+      const filtered = rows.filter(r => {
+        const uTxt = userSearchText(r.user_id, profilesMap, r.display_name);
+        const hay = `${uTxt} ${r.external_reference || ''} ${r.payment_id || ''} ${r.preference_id || ''}`.toLowerCase();
+        return (!st || String(r.status || '').toLowerCase() === st) && (!q || hay.includes(q));
+      });
+
+      root.querySelector('#depositCountMsg').textContent = `${filtered.length} depósitos mostrados`;
+      root.querySelector('#depositTbody').innerHTML = filtered.map(r => {
+        const mainRef = r.payment_id || r.external_reference || r.preference_id || '—';
+        return `
+          <tr>
+            <td>${renderUserCell(r.user_id, profilesMap, r.display_name)}</td>
+            <td style="white-space:nowrap"><b>${escape(fmtCLP(r.amount_clp))}</b></td>
+            <td style="white-space:nowrap">${humanStatusTag(r.status)}</td>
+            <td style="white-space:nowrap"><b>${escape(mainRef)}</b></td>
+            <td style="white-space:nowrap">${escape(displayDate(r.created_at))}</td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="5">Sin depósitos registrados.</td></tr>';
+    };
+
+    root.querySelector('#depositSearch').oninput = paint;
+    root.querySelector('#depositStatusFilter').onchange = paint;
+    paint();
+  } catch (e) {
+    if (root.isConnected) root.textContent = e.message || 'No se pudieron cargar los depósitos.';
+  }
+}
+
+async function loadTicketsAdmin(root) {
+  if (!root) return;
+  root.textContent = 'Cargando tickets de usuarios…';
+  try {
+    const [ticketsRes, bonusesRes, depositsRes] = await Promise.all([
+      client.rpc('atl_admin_list_tickets'),
+      client.rpc('atl_admin_list_bonuses'),
+      client.rpc('atl_admin_list_deposits')
+    ]);
+    if (ticketsRes.error) throw ticketsRes.error;
+    if (!root.isConnected) return;
+
+    const rows = Array.isArray(ticketsRes.data) ? ticketsRes.data : [];
+    const allBonuses = Array.isArray(bonusesRes.data) ? bonusesRes.data : [];
+    const allDeposits = Array.isArray(depositsRes.data) ? depositsRes.data : [];
+    const userIds = [...new Set([
+      ...rows.map(r => r.user_id),
+      ...allBonuses.map(r => r.user_id),
+      ...allDeposits.map(r => r.user_id)
+    ].filter(Boolean))];
+    const profilesMap = await fetchProfilesMap(userIds);
+
+    const totalStake = rows.reduce((acc, r) => acc + (Number(r.stake_clp) || 0), 0);
+    const totalPayout = rows.reduce((acc, r) => acc + (Number(r.payout_clp) || 0), 0);
+
+    const summarizeShort = (rec, statusCode) => {
+      const items = getTicketLegs(rec);
+      const isCashOut = String(statusCode || '').toLowerCase() === 'cashed_out';
+      const base = items.length
+        ? `${items.length} ${items.length === 1 ? 'partido' : 'partidos'}`
+        : 'Sin detalle de partidos';
+      return isCashOut ? `${base} · Cerrado anticipado` : base;
+    };
+
+    const userOptionLabel = uid => {
+      const p = profilesMap.get(String(uid));
+      const nm = p?.display_name ? String(p.display_name).trim() : '';
+      return nm ? `${nm} — ${uid}` : String(uid);
+    };
+
+    root.innerHTML = `
+      ${miniKpiRow([
+        ['Tickets totales', String(rows.length)],
+        ['Monto apostado', fmtCLP(totalStake)],
+        ['Pagos / Cash out', fmtCLP(totalPayout)]
+      ])}
+      <div class="tools">
+        <input id="ticketSearch" placeholder="Buscar equipo, pronóstico o ID de ticket…" aria-label="Buscar ticket">
+        <select id="ticketUserFilter" aria-label="Filtrar por usuario">
+          <option value="">Todos los usuarios (${userIds.length})</option>
+          ${userIds.map(uid => `<option value="${escape(uid)}">${escape(userOptionLabel(uid))}</option>`).join('')}
+        </select>
+        <select id="ticketStatusFilter" aria-label="Estado del ticket">
+          <option value="">Todos los estados</option>
+          <option value="open">Pendiente</option>
+          <option value="won">Ganado</option>
+          <option value="lost">Perdido</option>
+          <option value="cashed_out">Cash out</option>
+        </select>
+      </div>
+      <div id="userInspectorBox"></div>
+      <p id="ticketCountMsg" role="status" class="muted"></p>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Ticket</th>
+              <th>Usuario</th>
+              <th>Resumen</th>
+              <th>Apostado</th>
+              <th>Pago / Cash out</th>
+              <th>Estado</th>
+              <th>Fecha</th>
+              <th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody id="ticketTbody"></tbody>
+        </table>
+      </div>
+    `;
+
+    const renderInspector = async uid => {
+      const box = root.querySelector('#userInspectorBox');
+      if (!box) return;
+      if (!uid) {
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = `<section class="panel" style="margin:12px 0;border:1px solid rgba(82,215,209,.35)"><small>Cargando resumen de ${escape(userOptionLabel(uid))}…</small></section>`;
+      const walletRes = await client.from('clp_wallets').select('balance_clp,updated_at').eq('user_id', uid).maybeSingle();
+      const uTickets = rows.filter(r => String(r.user_id) === String(uid));
+      const uBonuses = allBonuses.filter(b => String(b.user_id) === String(uid));
+      const uDeposits = allDeposits.filter(d => String(d.user_id) === String(uid));
+      const bal = walletRes.data?.balance_clp ?? 0;
+
+      box.innerHTML = `
+        <section class="panel" style="margin:12px 0;border:1px solid rgba(82,215,209,.4)">
+          <h3 style="margin:0 0 8px">Inspector de usuario: ${escape(userOptionLabel(uid))}</h3>
+          <div class="line"><span>Saldo CLP disponible</span><b>${escape(fmtCLP(bal))}</b></div>
+          <div class="line"><span>Tickets registrados</span><b>${uTickets.length}</b></div>
+          <div class="line"><span>Bonos</span><b>${uBonuses.length ? uBonuses.map(b => `${b.promo_code || b.source_type} (${b.bonus_status} · ${fmtCLP(b.bonus_balance_clp)})`).join(' | ') : 'Sin bonos'}</b></div>
+          <div class="line"><span>Últimos depósitos</span><b>${uDeposits.length ? uDeposits.map(d => `${fmtCLP(d.amount_clp)} (${d.status} · ${displayDate(d.created_at)})`).join(' | ') : 'Sin depósitos'}</b></div>
+        </section>
+      `;
+    };
+
+    const paint = () => {
+      const q = root.querySelector('#ticketSearch').value.trim().toLowerCase();
+      const uid = root.querySelector('#ticketUserFilter').value;
+      const st = root.querySelector('#ticketStatusFilter').value;
+
+      const filtered = rows.filter(r => {
+        const rec = r.record || {};
+        const itemsText = getTicketLegs(rec).map(it => `${it.home || ''} ${it.away || ''} ${it.pick || ''}`).join(' ').toLowerCase();
+        const hay = `${r.id || ''} ${userSearchText(r.user_id, profilesMap, r.display_name)} ${itemsText} ${r.outcome || ''} ${r.status || ''}`;
+        return (!uid || String(r.user_id) === uid) &&
+          (!st || String(r.status || '').toLowerCase() === st || String(r.outcome || '').toLowerCase() === st) &&
+          (!q || hay.includes(q));
+      });
+
+      root.querySelector('#ticketCountMsg').textContent = `${filtered.length} tickets mostrados`;
+      root.querySelector('#ticketTbody').innerHTML = filtered.map((r, idx) => {
+        const rec = r.record || {};
+        const stCode = String(r.outcome || r.status || '').toLowerCase();
+        const modeText = rec?.calculation?.mode === 'combo' ? 'Combinada' : 'Simple';
+        const payoutNote = stCode === 'open' ? 'Estimado abierto' : (stCode === 'cashed_out' ? 'Cobrado cash out' : '');
+        const detailId = `ticketDetailRow_${idx}`;
+        const totalOddStr = resolveTicketTotalOdd(rec);
+        return `
+          <tr>
+            <td style="white-space:nowrap"><b>#${escape(String(r.id || '').slice(0, 8).toUpperCase())}</b><small style="display:block;color:var(--muted);font-size:11px">${escape(modeText)}</small></td>
+            <td>${renderUserCell(r.user_id, profilesMap, r.display_name)}</td>
+            <td>${escape(summarizeShort(rec, stCode))}</td>
+            <td style="white-space:nowrap"><b>${escape(fmtCLP(r.stake_clp))}</b></td>
+            <td style="white-space:nowrap"><b>${escape(fmtCLP(r.payout_clp))}</b>${payoutNote ? `<small style="display:block;color:var(--muted);font-size:11px">${escape(payoutNote)}</small>` : ''}</td>
+            <td style="white-space:nowrap">${humanStatusTag(stCode)}</td>
+            <td style="white-space:nowrap">${escape(displayDate(r.created_at))}</td>
+            <td style="white-space:nowrap"><button type="button" class="ticket-detail-btn" data-detail-target="${escape(detailId)}">Ver detalle ▾</button></td>
+          </tr>
+          <tr id="${escape(detailId)}" hidden style="background:rgba(255,255,255,.02)">
+            <td colspan="8">
+              <div style="padding:10px 12px;border-left:3px solid #45cfc9;border-radius:8px;background:rgba(255,255,255,.02);display:grid;gap:8px">
+                <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)">
+                  <span>ID completo: <b style="color:var(--text);font-family:ui-monospace,monospace">${escape(r.id || '')}</b></span>
+                  <span>Cuota total: <b style="color:var(--text)">${escape(totalOddStr)}</b></span>
+                </div>
+                ${renderTicketLegsList(rec, stCode)}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="8">Sin tickets para este filtro.</td></tr>';
+
+      root.querySelectorAll('.ticket-detail-btn').forEach(btn => {
+        btn.onclick = () => {
+          const detRow = root.querySelector(`#${CSS.escape(btn.dataset.detailTarget)}`);
+          if (!detRow) return;
+          detRow.hidden = !detRow.hidden;
+          btn.textContent = detRow.hidden ? 'Ver detalle ▾' : 'Ocultar ▴';
+        };
+      });
+    };
+
+    root.querySelector('#ticketSearch').oninput = paint;
+    root.querySelector('#ticketStatusFilter').onchange = paint;
+    root.querySelector('#ticketUserFilter').onchange = e => {
+      paint();
+      void renderInspector(e.target.value);
+    };
+
+    paint();
+  } catch (e) {
+    if (root.isConnected) root.textContent = e.message || 'No se pudieron cargar los tickets.';
+  }
+}
+
+async function loadIdentityReviews(root) {
+  if (!root) return;
+  root.textContent = 'Cargando solicitudes documentales…';
+  const { data, error } = await client
+    .from('atl_identity_review')
+    .select('id,user_id,full_name,rut,birth_date,status,review_note')
+    .order('created_at', { ascending: false })
+    .limit(30);
+
+  if (!root.isConnected) return;
+  if (error || !data?.length) {
+    root.textContent = error ? 'No se pudieron cargar las solicitudes.' : 'No hay solicitudes documentales.';
+    return;
+  }
+
+  root.innerHTML = data.map(r => `
+    <article class="panel" style="margin-bottom:12px">
+      <strong>${escape(r.full_name)}</strong> · ${humanStatusTag(r.status)}
+      <p style="margin:6px 0">RUT: ${escape(r.rut)} · Nacimiento: ${escape(r.birth_date)} · Cuenta: ${escape(r.user_id)}</p>
+      ${r.review_note ? `<small>${escape(r.review_note)}</small>` : ''}
+    </article>
+  `).join('');
 }
 
 async function loadWithdrawals(root) {
   if (!root) return;
   root.textContent = 'Consultando solicitudes de retiro…';
   try {
-    const { data: auth, error: ae } = await client.auth.getUser();
-    if (ae || auth?.user?.app_metadata?.atlantis_admin !== true) {
-      throw Error('Permiso administrativo no disponible.');
-    }
-
     const { data, error } = await client
       .from('withdrawal_requests')
-      .select('id,user_id,amount_clp,holder_name,rut,bank,account_type,account_number,status,reject_reason,created_at,updated_at')
+      .select('id,user_id,amount_clp,holder_name,rut,bank,account_type,account_number,status,reject_reason,created_at')
       .order('created_at', { ascending: false })
       .limit(100);
 
     if (error) throw error;
     if (!root.isConnected) return;
-
-    const statusLabel = {
-      pending: 'Pendiente',
-      approved: 'Aprobado',
-      completed: 'Completado',
-      rejected: 'Rechazado',
-      cancelled: 'Cancelado por usuario'
-    };
 
     const rows = data || [];
     root.innerHTML = rows.length
@@ -831,25 +1686,25 @@ async function loadWithdrawals(root) {
           <article class="panel" style="margin-bottom:12px">
             <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
               <strong>${escape(fmtCLP(r.amount_clp))}</strong>
-              <span class="tag ${r.status === 'pending' ? 'pending' : ''}">${escape(statusLabel[r.status] || r.status)}</span>
+              ${humanStatusTag(r.status)}
             </div>
             <p style="margin:8px 0 4px"><b>Titular:</b> ${escape(r.holder_name)} · <b>RUT:</b> ${escape(r.rut)}</p>
-            <p style="margin:0 0 4px"><b>Banco:</b> ${escape(r.bank)} · <b>Tipo:</b> ${escape(r.account_type)} · <b>N° cuenta:</b> ${escape(r.account_number)}</p>
-            <small style="display:block;color:var(--muted)">Usuario: ${escape(r.user_id)} · Creado: ${escape(displayDate(new Date(r.created_at)))}</small>
-            ${r.reject_reason ? `<p style="color:#ff9fae;margin-top:6px">Motivo rechazo: ${escape(r.reject_reason)}</p>` : ''}
+            <p style="margin:0 0 4px"><b>Banco:</b> ${escape(r.bank)} · <b>Tipo:</b> ${escape(r.account_type)} · <b>Cuenta:</b> ${escape(r.account_number)}</p>
+            <small style="display:block;color:var(--muted)">Usuario: ${escape(r.user_id)} · ${escape(displayDate(new Date(r.created_at)))}</small>
+            ${r.reject_reason ? `<p style="color:#ff9fae;margin-top:6px">Motivo: ${escape(r.reject_reason)}</p>` : ''}
             ${(r.status === 'pending' || r.status === 'approved') ? `
               <div style="margin-top:10px;display:grid;gap:8px">
-                <input type="text" data-reason-for="${escape(r.id)}" placeholder="Motivo (obligatorio solo si rechazas)" maxlength="300">
+                <input type="text" data-reason-for="${escape(r.id)}" placeholder="Motivo (solo si rechazas)" maxlength="300">
                 <div class="tools" style="margin:0">
                   ${r.status === 'pending' ? `<button type="button" data-wd-action="approved" data-wd-id="${escape(r.id)}">Aprobar</button>` : ''}
-                  <button type="button" data-wd-action="completed" data-wd-id="${escape(r.id)}">Marcar completado</button>
-                  <button type="button" data-wd-action="rejected" data-wd-id="${escape(r.id)}">Rechazar y devolver saldo</button>
+                  <button type="button" data-wd-action="completed" data-wd-id="${escape(r.id)}">Completado</button>
+                  <button type="button" data-wd-action="rejected" data-wd-id="${escape(r.id)}">Rechazar y devolver</button>
                 </div>
               </div>
             ` : ''}
           </article>
         `).join('')
-      : '<p>No hay solicitudes de retiro registradas.</p>';
+      : '<p>No hay solicitudes de retiro.</p>';
 
     root.querySelectorAll('[data-wd-action]').forEach(btn => {
       btn.onclick = async () => {
@@ -881,3 +1736,36 @@ async function loadWithdrawals(root) {
     if (root.isConnected) root.textContent = e.message || 'No se pudieron cargar los retiros.';
   }
 }
+
+// ============================================================================
+// BLOQUE 6: EVENTOS GLOBALES DE UI E INICIALIZACIÓN
+// ============================================================================
+$('nav').onclick = e => {
+  const b = e.target.closest('[data-page]');
+  if (b) {
+    location.hash = b.dataset.page;
+    document.body.classList.remove('nav-open');
+    $('navToggle').setAttribute('aria-expanded', 'false');
+  }
+};
+
+$('navToggle').onclick = () => {
+  $('navToggle').setAttribute('aria-expanded', String(document.body.classList.toggle('nav-open')));
+};
+
+document.addEventListener('click', e => {
+  if (document.body.classList.contains('nav-open') && !$('sidebar').contains(e.target) && !$('navToggle').contains(e.target)) {
+    document.body.classList.remove('nav-open');
+    $('navToggle').setAttribute('aria-expanded', 'false');
+  }
+});
+
+$('refresh').onclick = async () => {
+  await loadSports(true);
+  render();
+};
+
+window.addEventListener('hashchange', visit);
+await loadSports(true);
+subscribeAdminRealtime();
+visit();
