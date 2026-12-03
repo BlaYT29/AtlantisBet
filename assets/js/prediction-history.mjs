@@ -65,6 +65,57 @@ export function recordOutcome(record,fixtures){
  }
  return {label:state,tone:state==='En vivo'?'live':'pending'};
 }
+// Historial visual: no se usa para calcular cash out ni modificar saldos.
+const displayResult=(result)=>result==='correct'?{label:'Acertado',tone:'correct',icon:'✓'}:result==='incorrect'?{label:'No acertado',tone:'incorrect',icon:'×'}:result==='void'?{label:'Encuentro anulado',tone:'neutral',icon:'—'}:null;
+const normDisplay=v=>String(v??'').trim().toLowerCase();
+export function ticketDisplayOutcome(record,fixtures){
+ const status=[record.status,record.outcome,record.record?.status,record.record?.outcome].map(normDisplay).find(s=>['won','lost','void','cashed_out','cashout','cash_out','cashedout'].includes(s));
+ if(status==='won')return {label:'Ganado',tone:'correct',resolved:true};
+ if(status==='lost')return {label:'Perdido',tone:'incorrect',resolved:true};
+ if(status==='void')return {label:'Anulado',tone:'neutral',resolved:true};
+ if(status)return {label:'Cash out',tone:'neutral',resolved:true};
+ if(record.closed===true){
+  if(Array.isArray(record.settlements)&&record.settlements.length){const o=recordOutcome(record,fixtures);return {...o,resolved:true};}
+  return {label:'Resuelto · por revisar',tone:'neutral',resolved:true};
+ }
+ const live=(record.items||[]).some(x=>fixtureFor(x,fixtures)?.status==='live');
+ return {label:live?'En vivo':'Pendiente',tone:live?'live':'pending',resolved:false};
+}
+// Solo estas ligas de fase regular tienen una interpretación inequívoca del marcador
+// final para el historial. Otros torneos requieren datos de tiempo reglamentario.
+const regularLeagues={
+ br:/^(?:serie a|brasileirao(?: serie a)?|brazil(?:ian)? (?:serie a|league))$/,
+ en:/^(?:english |england )?premier league$/,
+ es:/^(?:la ?liga(?: ea sports)?|primera division)$/,
+ de:/^(?:german )?bundesliga$/,
+ it:/^(?:italian )?serie a(?: enilive)?$/,
+ fr:/^ligue 1(?: mcdonald's)?$/
+};
+export function ticketDisplaySelection(item,fixture,record={}){
+ const id=item?.fixtureId;
+ const settled=Array.isArray(record.settlements)?record.settlements:[];
+ // Una liquidación global de combinada no prueba el resultado de cada selección.
+ const individual=id?settled.find(s=>s?.key===id):null;
+ const stored=displayResult(individual?.result);
+ if(stored)return stored;
+ if(!fixture)return {label:record.closed===true?'Resultado no disponible':'Sin datos',tone:'neutral',icon:'?'};
+ if(fixture.status!=='finished')return predictionOutcome(item,fixture);
+ const league=String(fixture.competition??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+ const ss=fixture.source==='sportscore'&&String(fixture.id??'').startsWith('SS-')&&fixture.id===id;
+ const regular=ss&&regularLeagues[fixture.league]?.test(league)&&!fixture.statusCode;
+ if(fixture.statusCode!=='FT'&&!regular)return {label:'Finalizado · por revisar',tone:'neutral',icon:'?'};
+ const score=String(fixture.score??'').match(/^(\d+)\s*[–—-]\s*(\d+)$/);
+ if(!score)return {label:'Finalizado · por revisar',tone:'neutral',icon:'?'};
+ const h=Number(score[1]),a=Number(score[2]);
+ if(!Number.isSafeInteger(h)||!Number.isSafeInteger(a))return {label:'Resultado por revisar',tone:'neutral',icon:'?'};
+ const key=String(item.forecastKey??'');
+ let correct=null;
+ if(/^[012]$/.test(key))correct=Number(key)===(h>a?0:h<a?2:1);
+ else if(key)correct=forecastCorrect(key,h,a);
+ else return predictionOutcome(item,{...fixture,statusCode:'FT'});
+ return correct===null?{label:'Resultado por revisar',tone:'neutral',icon:'?'}:displayResult(correct?'correct':'incorrect');
+}
+
 export function ticketCashoutQuote(record, fixtures, nowMs = Date.now(), bufferMs = 60_000) {
   if (!record || record.closed === true) {
     return { available: false, amountClp: 0, mode: null };

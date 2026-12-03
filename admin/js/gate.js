@@ -47,7 +47,7 @@ async function check() {
       locked('No se pudo validar el permiso administrativo en la base de datos.');
       return;
     }
-    if (!loaded) { await import('./admin.js?v=770'); loaded = true; }
+    if (!loaded) { await import('./admin.js?v=771'); loaded = true; }
     if (started !== generation) return;
     activeUser = data.user.id;
     authorized = true;

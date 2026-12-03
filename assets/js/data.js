@@ -6,11 +6,11 @@ import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
 import { visibleStatus } from './competition-menu.js?v=290';
 
-export const leagues = [['cl', 'Chile'], ['lib', 'Copa Libertadores'], ['sud', 'Copa Sudamericana'], ['pe', 'Perú'], ['ar', 'Argentina'], ['br', 'Brasil'], ['co', 'Colombia'], ['uy', 'Uruguay'], ['ucl', 'Champions League'], ...europeanCountries];
+export const leagues = [['cl', 'Chile'], ['lib', 'Copa Libertadores'], ['sud', 'Copa Sudamericana'], ['pe', 'Perú'], ['ar', 'Argentina'], ['br', 'Brasil'], ['co', 'Colombia'], ['uy', 'Uruguay'], ['py', 'Paraguay'], ['ec', 'Ecuador'], ['bo', 'Bolivia'], ['ve', 'Venezuela'], ['rec', 'Recopa Sudamericana'], ['ucl', 'Champions League'], ['uel', 'Europa League'], ['uecl', 'Conference League'], ['intl', 'Internacionales'], ...europeanCountries];
 export const matches = [];
 export const label = { scheduled: 'Programado', live: 'En juego', finished: 'Finalizado', postponed: 'Aplazado', suspended: 'Suspendido', cancelled: 'Cancelado', abandoned: 'Abandonado', unknown: 'Por confirmar' };
 export const name = k => leagues.find(x => x[0] === k)?.[1] || k;
-export const img = k => 'assets/images/' + (['lib', 'sud', 'ucl'].includes(k) ? 'leagues/' : 'flags/') + k + '.svg';
+export const img = k => 'assets/images/' + (['lib', 'sud', 'rec', 'ucl', 'uel', 'uecl', 'intl'].includes(k) ? 'leagues/' : 'flags/') + k + '.svg';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export const safeLogo = s => {
@@ -147,16 +147,16 @@ export let secondaryDateStatus = null;
 function mergeOddsRows(rows) {
     const byKey = new Map();
     for (const row of rows || []) {
-        const numId = Number(row.fixture_id);
-        if (!Number.isFinite(numId)) continue;
-        const prev = byKey.get(numId);
+        const key = String(row.fixture_id ?? '').trim();
+        if (!key) continue;
+        const prev = byKey.get(key);
         if (!prev) {
-            byKey.set(numId, {
+            byKey.set(key, {
                 ...row,
                 extra_markets: { ...(row.extra_markets || {}) }
             });
         } else if (Number(row.bookmaker_id) === 999) {
-            byKey.set(numId, {
+            byKey.set(key, {
                 ...prev,
                 ...row,
                 home: row.home ?? prev.home,
@@ -173,7 +173,7 @@ function mergeOddsRows(rows) {
                 ...(prev.extra_markets || {})
             };
         } else if (Date.parse(row.provider_updated_at || 0) >= Date.parse(prev.provider_updated_at || 0)) {
-            byKey.set(numId, {
+            byKey.set(key, {
                 ...prev,
                 ...row,
                 extra_markets: {
@@ -219,8 +219,8 @@ function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
     }
 
     for (const m of api) {
-        const numId = Number(String(m.id || '').replace(/^AF-/, ''));
-        const q = mergedOddsById.get(numId);
+        const idKey = String(m.id || '').replace(/^AF-/, '').trim();
+        const q = mergedOddsById.get(idKey);
         if (!q) continue;
         const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
         if (qVals.filter(Boolean).length < 2) continue;
@@ -241,7 +241,26 @@ function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
         const hasValid = arr => Array.isArray(arr) && arr.some(v => Number.isFinite(Number(v)) && Number(v) > 1);
         if (hasValid(m.quotes) || hasValid(m.manualQuotes)) continue;
 
-        const idKey = String(m.id || '').trim().toUpperCase();
+        const rawId = String(m.id || '').trim();
+        if (rawId.startsWith('AF-')) {
+            const directQ = mergedOddsById.get(rawId.slice(3).trim());
+            if (directQ) {
+                const qVals = [directQ.home, directQ.draw, directQ.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
+                if (qVals.filter(Boolean).length >= 2) {
+                    m.quotes = qVals;
+                    m.manualQuotes = qVals;
+                    m.quoteAt = directQ.provider_updated_at;
+                    m.bookmaker = directQ.bookmaker_name;
+                    if (directQ.extra_markets && Object.keys(directQ.extra_markets).length) {
+                        m.extraMarkets = directQ.extra_markets;
+                        m.manualExtraForecasts = buildManualExtraForecasts(directQ.extra_markets);
+                    }
+                    continue;
+                }
+            }
+        }
+
+        const idKey = rawId.toUpperCase();
         const slugKey = String(m.ssSlug || '').trim().toUpperCase();
         const bySs = oddsBySsId.get(idKey) || (slugKey ? oddsBySsId.get(slugKey) : null);
         if (bySs) {
@@ -259,7 +278,7 @@ function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
         const key = pairKey(m.home, m.away);
         const candidates = oddsByPair.get(key) || [];
         const mTime = +new Date(m.date);
-        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 6 * 3600 * 1000) || candidates[0];
+        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 12 * 3600 * 1000) || candidates[0];
         if (found) {
             m.quotes = found.quotes;
             m.manualQuotes = found.quotes;
@@ -277,7 +296,7 @@ async function fetchInBatches(ids, fn, size = 100) {
     if (!ids.length) return [];
     const tasks = [];
     for (let i = 0; i < ids.length; i += size) {
-        tasks.push(fn(ids.slice(i, i + size)));
+        tasks.push(Promise.resolve().then(() => fn(ids.slice(i, i + size))).catch(error => ({data: [], error})));
     }
     return Promise.all(tasks);
 }
@@ -289,29 +308,46 @@ async function runLoadSports(force = false) {
     }
 
     try {
+        // SportScore starts independently; the old feed is optional historical data.
+        const secondaryPromise = supplementaryScores(nowMs).catch(error => {
+            console.warn('SportScore no disponible:', error);
+            return {rows: [], status: 'unavailable', dated: null};
+        });
         const result = [];
         const boundary = new Date(nowMs).toISOString();
         const ranges = [
             [boundary, new Date(nowMs + 8 * 86400000).toISOString(), true],
             [new Date(nowMs - 7 * 86400000).toISOString(), boundary, false]
         ];
-
-        for (const [from, to, future] of ranges) {
-            for (let offset = 0; offset < 2000; offset += 500) {
-                let q = client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
-                q = future ? q.lte('fixture_date', to) : q.lt('fixture_date', to);
-                const { data, error } = await q.order('fixture_date', { ascending: future }).order('fixture_id').range(offset, offset + 499);
-                if (error) throw error;
-                result.push(...data);
-                if (data.length < 500) break;
+        const controller = new AbortController();
+        let timer;
+        const historical = (async () => {
+            for (const [from, to, future] of ranges) {
+                for (let offset = 0; offset < 2000; offset += 500) {
+                    let q = client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
+                    q = future ? q.lte('fixture_date', to) : q.lt('fixture_date', to);
+                    const {data, error} = await q.order('fixture_date', {ascending: future}).order('fixture_id').range(offset, offset + 499).abortSignal(controller.signal);
+                    if (error) throw error;
+                    if (controller.signal.aborted) return;
+                    result.push(...(data || []));
+                    if ((data || []).length < 500) break;
+                }
             }
-        }
+        })().catch(error => console.warn('Catálogo histórico no disponible:', error));
+        try {
+            await Promise.race([historical, new Promise(resolve => {
+                timer = setTimeout(() => { controller.abort(); resolve(); }, 5000);
+            })]);
+        } finally { clearTimeout(timer); }
 
         const api = result.map(normalize).filter(Boolean);
-        const future = api.filter(m => m.status === 'scheduled' && +m.date > Date.now());
-        const futureIds = future.map(m => Number(m.id.slice(3)));
-        const active = future.filter(m => !m.calendarOnly);
-        const activeIds = active.map(m => Number(m.id.slice(3)));
+        const oddsEligible = api.filter(m =>
+            m.status === 'live' ||
+            (m.status === 'scheduled' && +m.date > nowMs - 4 * 3600 * 1000)
+        );
+        const oddsIds = [...new Set(oddsEligible.map(m => String(m.id).slice(3).trim()).filter(Boolean))];
+        const active = oddsEligible.filter(m => !m.calendarOnly);
+        const activeIds = [...new Set(active.map(m => String(m.id).slice(3).trim()).filter(Boolean))];
 
         const [
             oddsResponses,
@@ -322,7 +358,7 @@ async function runLoadSports(force = false) {
             extraResponses,
             secondary
         ] = await Promise.all([
-            fetchInBatches(futureIds, ids =>
+            fetchInBatches(oddsIds, ids =>
                 client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', ids)
             ),
             client
@@ -335,16 +371,16 @@ async function runLoadSports(force = false) {
                 .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
                 .eq('bookmaker_id', 999)
                 .then(r => r, e => ({ data: [], error: e })),
-            fetchInBatches(futureIds, ids =>
+            fetchInBatches(oddsIds, ids =>
                 client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids)
             ),
             fetchInBatches(activeIds, ids =>
                 client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id', ids)
             ),
-            fetchInBatches(futureIds, ids =>
+            fetchInBatches(oddsIds, ids =>
                 client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids)
             ),
-            supplementaryScores()
+            secondaryPromise
         ]);
 
         const allOddsRows = [];
@@ -376,9 +412,9 @@ async function runLoadSports(force = false) {
         }
 
         for (const m of api) {
-            const numId = Number(m.id.slice(3));
+            const rawFixtureId = String(m.id || '').slice(3).trim();
             const ssKey = String(m.ssSlug || '').trim().toUpperCase();
-            const q = mergedOddsById.get(numId) || (ssKey ? oddsBySsId.get(ssKey) : null);
+            const q = mergedOddsById.get(rawFixtureId) || (ssKey ? oddsBySsId.get(ssKey) : null);
             if (q) {
                 const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
                 if (qVals.filter(Boolean).length >= 2) {
@@ -404,7 +440,7 @@ async function runLoadSports(force = false) {
                 fallbackById.set(key, list);
             }
         }
-        for (const m of future) m.serverFallback = fallbackById.get(m.id) || [];
+        for (const m of oddsEligible) m.serverFallback = fallbackById.get(m.id) || [];
 
         const extraRows = new Map();
         for (const q of marketsResponses) {
@@ -429,7 +465,7 @@ async function runLoadSports(force = false) {
                 serverExtraById.set(key, list);
             }
         }
-        for (const m of future) m.serverExtra = serverExtraById.get(m.id) || [];
+        for (const m of oddsEligible) m.serverExtra = serverExtraById.get(m.id) || [];
 
         for (const m of manualRows) {
             for (const [numKey, qRow] of mergedOddsById.entries()) {

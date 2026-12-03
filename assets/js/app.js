@@ -5,7 +5,7 @@ import {visibleCatalog,quoteAvailable,catalogQuoteAvailable} from './catalog-vie
 import {readPoints} from './recreation-points.mjs?v=620';
 import {makeCloudPoints,resolvedCount} from './recreation-cloud.mjs?v=700';
 import {inFourDays} from './catalog-sportscore.mjs?v=770';
-import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculationSnapshot,predictionOutcome,recordOutcome,ticketCashoutQuote} from './prediction-history.mjs?v=760';
+import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculationSnapshot,predictionOutcome,recordOutcome,ticketCashoutQuote,ticketDisplayOutcome,ticketDisplaySelection} from './prediction-history.mjs?v=761';
 import {forecastFor,validForecastKey,combinedExtra} from './forecast-markets.mjs?v=810';
 import {client} from './supabase-client.js?v=180';
 import {mountCaptcha, clearCaptcha, resetCaptcha} from './captcha.js';
@@ -119,7 +119,7 @@ const oddFor=(id,i)=>{
   return roundOdd(lookupForecast(m,i)?.factor||0);
 };
 function renderLeagueMenu(rows,k){const groups=groupCompetitions(rows,leagues);const signature=JSON.stringify([groups,k,rows.length]);if(signature===menuSignature)return;menuSignature=signature;$('leagues').innerHTML='<button class="all-leagues" data-route="deportes"><span>Todas las competiciones</span><small>'+rows.length+'</small></button>'+groups.map(g=>`<button class="league-parent ${g.key===k?'active':''}" data-league-pick="${g.key}" data-league-id=""><img src="${img(g.key)}" alt=""><span>${escapeHTML(cleanLeagueName(g.title,g.key))}</span><small>${g.items.reduce((n,x)=>n+x.count,0)}</small></button>`).join('');}
-function renderFilters(v){const ranges=v==='en-vivo'?[]:v==='resultados'?[[0,'Todos'],[24,'Últimas 24 h'],[168,'Últimos 7 días'],[720,'Últimos 30 días']]:[[0,'Todos'],[1,'1 h'],[3,'3 h'],[6,'6 h'],[24,'24 h'],[72,'3 días'],[96,'4 días']];$('filters').hidden=!ranges.length;$('filters').innerHTML=ranges.map(([h,n])=>`<button data-hours="${h}">${n}</button>`).join('');}
+function renderFilters(v){const ranges=v==='en-vivo'?[]:v==='resultados'?[[0,'Todos'],[24,'Últimas 24 h'],[168,'Últimos 7 días'],[336,'Últimos 14 días']]:[[0,'Todos'],[1,'1 h'],[3,'3 h'],[6,'6 h'],[24,'24 h'],[72,'3 días'],[96,'4 días']];$('filters').hidden=!ranges.length;$('filters').innerHTML=ranges.map(([h,n])=>`<button data-hours="${h}">${n}</button>`).join('');}
 function choiceButtons(m,detailView=false){
   if(!preMatchOpen(m))return '';
   const values=matchQuotes(m);
@@ -398,46 +398,37 @@ function openBonusInfoModal(){
   `);
 }
 
-function renderProfileBonusesSection(){
-  const active=getActiveBonus();
-  const bonusBalance=active?Math.max(0,Number(active.bonus_balance_clp||0)):0;
-  const done=active?Math.max(0,Number(active.rollover_completed_clp||0)):0;
-  const target=active?Math.max(0,Number(active.rollover_target_clp||0)):0;
-  const pct=target>0?Math.min(100,Math.round((done/target)*100)):0;
-  const minSimple=active?Number(active.min_simple_odd||1.5).toFixed(2):'1.50';
-  const minCombo=active?Number(active.min_combo_leg_odd||1.3).toFixed(2):'1.30';
+function renderProfileBonusesSection(message='',kind=''){
+  // Presentación solamente: un bono activo puede tener saldo cero.
+  const active=cachedActiveBonus?.status==='active'?cachedActiveBonus:null;
+  const balance=Math.max(0,Number(active?.bonus_balance_clp)||0);
+  const done=Math.max(0,Number(active?.rollover_completed_clp)||0);
+  const target=Math.max(0,Number(active?.rollover_target_clp)||0);
+  const pct=target>0?Math.min(100,Math.floor(done/target*100)):0;
+  const reached=target>0&&done>=target;
+  const panel='border:1px solid #304a60;border-radius:16px;background:#172a3c;padding:clamp(14px,3vw,24px);min-width:0;display:grid;gap:16px';
+  const cell='min-width:0;padding:12px;border:1px solid #304a60;border-radius:10px;background:#122335;display:grid;gap:6px';
+  const icon=`<svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13m-9-9h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm4.5-4a2.5 2.5 0 1 1 0-5c1.5 0 3 2 4.5 5-1.5-3-3-5-4.5-5a2.5 2.5 0 1 1 0 5"/></svg>`;
+  return `<section class="profile-bonuses" data-bonus-panel style="width:100%;max-width:760px;display:grid;gap:14px;margin-top:18px">
+    ${message?`<div role="status" style="padding:12px 15px;border-radius:10px;border:1px solid ${kind==='success'?'#34766a':'#43596e'};background:#122738;color:${kind==='success'?'#a4e9d4':'#e4edf5'}">${escapeHTML(message)}</div>`:''}
+    <div style="${panel}">
+      <div style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div style="display:flex;gap:12px;align-items:center"><span style="display:grid;place-items:center;width:44px;height:44px;border:1px solid #38576a;border-radius:12px;color:#77c6ce;background:#1b3548">${icon}</span><div><strong style="display:block;font-size:1.05rem">${active?'Resumen del bono':'Saldo promocional'}</strong><small style="color:#a9bdcc">${active?(active.source_type==='promo_code'?'Código promocional':'Bono de depósito'):'Estado de tu cuenta'}</small></div></div>
+        <span style="font-size:.8rem;border-radius:999px;border:1px solid #466070;padding:5px 10px;color:#cbdde7">${active?'Activo':'Sin bono activo'}</span>
+      </div>
+      <div style="border-top:1px solid #304a60;padding-top:14px"><small style="display:block;color:#a9bdcc">Saldo de bono</small><strong style="display:block;font-size:clamp(1.65rem,5vw,2.3rem);line-height:1.2;margin-top:5px;color:#eaf2fc;font-variant-numeric:tabular-nums">${active?nf(balance):'—'} <span style="font-size:.85rem;color:#a9bdcc">CLP</span></strong></div>
+      ${active?`<div style="display:grid;gap:9px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><strong>Progreso del rollover</strong><strong style="font-variant-numeric:tabular-nums">${pct}%</strong></div><div role="progressbar" aria-label="Progreso del rollover" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="height:10px;border-radius:999px;background:#0d1b2b;overflow:hidden"><div style="width:${pct}%;height:100%;background:#67c5c8;border-radius:999px"></div></div><small style="color:#a9bdcc">${nf(done)} / ${nf(target)} CLP</small></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:9px"><div style="${cell}"><small>Rollover restante</small><b>${nf(Math.max(0,target-done))} CLP</b></div><div style="${cell}"><small>Cuota mín. simple</small><b>${Number(active.min_simple_odd??1.5).toFixed(2)}</b></div><div style="${cell}"><small>Cuota mín. combinada</small><b>${Number(active.min_combo_leg_odd??1.3).toFixed(2)}</b></div></div>
+      ${reached?'<p style="margin:0;padding:12px;border:1px solid #665d46;border-radius:9px;background:#272b30;color:#f0d7a4">Objetivo de rollover alcanzado. Consulta el estado de la liquidación del bono antes de considerar el saldo disponible.</p>':''}
+      <button type="button" data-open-bonus-info style="justify-self:start">Ver detalle del bono ›</button>`:'<p class="muted" style="margin:0">No se muestra ningún bono activo. Si acabas de canjear un código, vuelve a consultar el estado de tu cuenta.</p>'}
+    </div>
+    ${!active?`<div style="${panel}"><div><strong>Canjear código promocional</strong><p class="muted" style="margin:6px 0 0">Ingresa un código que ya tengas para consultar su canje.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end"><label style="display:grid;gap:6px;flex:1 1 220px;min-width:0"><small>Código promocional</small><input id="atlPromoCodeInput" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Ingresa tu código" style="width:100%;min-width:0;text-transform:uppercase;min-height:44px;box-sizing:border-box"></label><button type="button" class="primary" data-redeem-promo style="min-height:44px;white-space:nowrap">Canjear</button></div><p id="atlPromoMessage" role="status" aria-live="polite" style="margin:0;color:#c6d6e3;overflow-wrap:anywhere"></p></div>`:''}
+  </section>`;
+}
 
-  return `
-    <section class="profile-bonuses" style="max-width:560px;display:grid;gap:12px">
-      ${active ? `
-        <div style="border:1px solid #38bdf8;border-radius:12px;padding:15px;background:rgba(15,28,42,.82);display:grid;gap:10px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <b>Bono activo</b>
-            <button type="button" data-open-bonus-info aria-label="Información del bono" style="width:20px;height:20px;border-radius:999px;border:1px solid #38bdf8;background:rgba(56,189,248,.14);color:#7dd3fc;font-size:12px;line-height:1;cursor:pointer;padding:0">i</button>
-          </div>
-          <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:.95rem">
-            <span>Saldo de bono: <b style="color:#42d7cd">${nf(bonusBalance)} CLP</b></span>
-            <span>Rollover: <b>${nf(done)} / ${nf(target)} CLP</b> (${pct}%)</span>
-          </div>
-          <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" style="width:100%;height:9px;border-radius:999px;background:rgba(15,23,42,.9);border:1px solid rgba(56,189,248,.25);overflow:hidden">
-            <div style="width:${pct}%;height:100%;border-radius:999px;background:linear-gradient(90deg,#38bdf8,#42d7cd)"></div>
-          </div>
-          <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:.84rem;opacity:.82">
-            <span>Mín. simple: <b>${minSimple}</b></span>
-            <span>Mín. combinada: <b>${minCombo}</b></span>
-          </div>
-        </div>
-      ` : ''}
-
-      ${!active ? `
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="atlPromoCodeInput" type="text" maxlength="32" placeholder="Código promocional" style="flex:1;min-width:0;text-transform:uppercase">
-          <button type="button" class="primary" data-redeem-promo style="white-space:nowrap">Canjear</button>
-        </div>
-        <p id="atlPromoMessage" class="nw-notice" style="margin:0" role="status" aria-live="polite"></p>
-      ` : ''}
-    </section>
-  `;
+function redrawBonusPanel(message='',kind=''){
+  const panel=$('generalBody')?.querySelector('[data-bonus-panel]');
+  if(panel&&$('generalModal')?.open)panel.outerHTML=renderProfileBonusesSection(message,kind);
 }
 
 function renderWalletSourceSelectorHTML(){
@@ -697,7 +688,8 @@ function render(){
   let [v,,k]=base.split('/');
   renderFilters(v);
   const inView=m=>(v==='resultados'?['finished','cancelled','abandoned','postponed','suspended'].includes(viewStatus(m)):v==='en-vivo'?viewStatus(m)==='live':v==='deportes'?['scheduled','unknown'].includes(viewStatus(m)):['scheduled','live','unknown'].includes(viewStatus(m)));
-  const timeOk=m=>!hours||v==='en-vivo'||(v==='resultados'?Date.now()-m.date>=0&&Date.now()-m.date<=hours*3600000:m.date-Date.now()>0&&m.date-Date.now()<=hours*3600000);
+  const now=Date.now();
+  const timeOk=m=>v==='resultados'?(now-m.date>=0&&now-m.date<=Math.min(hours||336,336)*3600000):!hours||v==='en-vivo'||(m.date-now>0&&m.date-now<=hours*3600000);
   const allAvailable=matches.filter(m=>inView(m)&&timeOk(m)&&(v==='resultados'||m.status==='live'||inFourDays(m.date)));
   const calendarMode=v==='deportes'?true:fullCatalog;
   const available=deduplicateMatches(visibleCatalog(allAvailable,v,calendarMode));
@@ -848,47 +840,63 @@ function isBonusTicket(r){
 
 function cashoutInfo(r){
   if(!r||typeof r!=='object')return {isCashedOut:false,amountClp:0};
-  const srcs=[r,r.record,r.calculation,r.meta,r.cashout].filter(x=>x&&typeof x==='object');
-  const keys=[
-    'cashout_clp','cashoutClp','cashout_amount','cashoutAmount',
-    'cashout_value','cashoutValue','payout_clp','payoutClp',
-    'payout','settled_amount','settledAmount','returned_clp','returnedClp',
-    'amount_clp','amountClp'
-  ];
-  let amountClp=0;
-  for(const s of srcs){
-    for(const k of keys){
-      const n=Number(s[k]);
-      if(Number.isFinite(n)&&n>0){amountClp=Math.round(n);break;}
-    }
-    if(amountClp>0)break;
-  }
+  const srcs=[r,r.record,r.calculation,r.meta,r.cashout]
+    .filter(x=>x&&typeof x==='object');
+  const norm=v=>String(v??'').trim().toLowerCase();
+  const cashStates=new Set(['cashed_out','cashout','cash_out','cashedout','cash out']);
+  const isCashState=v=>cashStates.has(norm(v));
+  const finalStates=new Set(['won','lost','void']);
+  const authoritative=[r.status,r.outcome,r.record?.status,r.record?.outcome]
+    .map(norm).find(v=>finalStates.has(v)||isCashState(v));
+
+  // Cierre normal no equivale a cash out.
+  if(finalStates.has(authoritative))return {isCashedOut:false,amountClp:0};
+
   const hasFlag=srcs.some(s=>
-    ['cashed_out','cashout','cash_out','cashedout'].includes(String(s.status||'').toLowerCase())||
-    ['cashed_out','cashout','cash_out','cashedout'].includes(String(s.outcome||'').toLowerCase())||
-    ['cashed_out','cashout','cash_out'].includes(String(s.state||'').toLowerCase())||
-    ['cashed_out','cashout','cash_out'].includes(String(s.settled_by||s.settledBy||'').toLowerCase())||
-    Boolean(s.cashedOut||s.cashed_out||s.isCashedOut||s.is_cashed_out||s.closed)
+    [s.status,s.outcome,s.state,s.settled_by,s.settledBy].some(isCashState)||
+    [s.cashedOut,s.cashed_out,s.isCashedOut,s.is_cashed_out].some(v=>v===true)
   );
-  if(hasFlag&&amountClp<=0){
-    const tid=String(r.id||r.ticketId||r.ticket_id||'').trim().toLowerCase();
-    const shortTid=tid.slice(0,8);
-    const allMovs=[
-      ...(Array.isArray(pointsState()?.movements)?pointsState().movements:[]),
-      ...(Array.isArray(pointsState()?.records)?[]:[])
-    ];
-    for(const mv of allMovs){
-      if(!mv||typeof mv!=='object')continue;
-      const lbl=String(mv.label||mv.type||mv.kind||mv.description||'').toLowerCase();
-      if(!lbl.includes('cashout')&&!lbl.includes('cash out'))continue;
-      const ref=String(mv.ticket||mv.ticketId||mv.ticket_id||mv.recordId||mv.record_id||mv.reference||'').trim().toLowerCase();
-      if(tid&&(ref===tid||ref.startsWith(shortTid)||tid.startsWith(ref))){
-        const mAmt=Math.abs(Number(mv.amount??mv.amount_clp??mv.value??0));
-        if(Number.isFinite(mAmt)&&mAmt>0){amountClp=Math.round(mAmt);break;}
+
+  // Buscar exclusivamente un movimiento de cash out del mismo ticket.
+  const tid=norm(r.id||r.ticketId||r.ticket_id);
+  const movements=typeof pointsState==='function'?pointsState()?.movements:null;
+  let movementAmount=null;
+  for(const mv of Array.isArray(movements)?movements:[]){
+    if(!mv||typeof mv!=='object')continue;
+    const label=[mv.movement_type,mv.label,mv.type,mv.kind,mv.description]
+      .map(norm).join(' ');
+    if(!/cash[ _-]?out/.test(label))continue;
+    if(['pending','rejected','cancelled','canceled'].includes(norm(mv.status)))continue;
+    const ref=norm(mv.ticket||mv.ticketId||mv.ticket_id||mv.recordId||mv.record_id||mv.reference);
+    if(!tid||ref!==tid)continue;
+    const raw=mv.amount_clp??mv.amount??mv.value;
+    if(raw===null||raw===undefined||raw==='')continue;
+    const n=Number(raw);
+    if(Number.isFinite(n)&&n>=0){movementAmount=Math.round(n);break;}
+  }
+
+  if(!hasFlag&&movementAmount===null)return {isCashedOut:false,amountClp:0};
+  if(movementAmount!==null)return {isCashedOut:true,amountClp:movementAmount};
+
+  // Solo usar los importes una vez confirmado el tipo de cierre.
+  const cashKeys=['cashout_clp','cashoutClp','cashout_amount','cashoutAmount',
+    'cashout_value','cashoutValue','returned_clp','returnedClp'];
+  const readAmount=(sources,keys)=>{
+    for(const s of sources){
+      for(const k of keys){
+        const raw=s?.[k];
+        if(raw===null||raw===undefined||raw==='')continue;
+        const n=Number(raw);
+        if(Number.isFinite(n)&&n>=0)return Math.round(n);
       }
     }
-  }
-  return {isCashedOut:Boolean(hasFlag||amountClp>0),amountClp};
+    return null;
+  };
+  const amountClp=readAmount(srcs,cashKeys)
+    ??readAmount([r.cashout].filter(Boolean),['amount_clp','amountClp','amount'])
+    ??readAmount([r,r.record].filter(Boolean),['payout_clp','payoutClp','settled_amount','settledAmount'])
+    ??0;
+  return {isCashedOut:true,amountClp};
 }
 
 function savedPredictions(){if(!currentUser)return [];const cloud=pointsState()?.records||[];return cloud.map(r=>({...r,isBonus:isBonusTicket(r)}));}
@@ -998,7 +1006,7 @@ window.addEventListener('focus',()=>{void refreshPoints();void refreshActiveBonu
 
 function predictionTeam(team,logo){const url=safeLogo(logo),clean=cleanTeamName(team);return `<span class="prediction-team">${url?`<img src="${escapeHTML(url)}" alt="" loading="lazy" width="27" height="27">`:'<span class="prediction-team-placeholder" aria-hidden="true">•</span>'}<strong>${escapeHTML(clean)}</strong></span>`;}
 function predictionCard(r,expanded=false){
-  const outcomeSummary=recordOutcome(r,matches);
+  const outcomeSummary=ticketDisplayOutcome(r,matches);
   const {isCashedOut,amountClp:cashedOutAmount}=cashoutInfo(r);
   const isWon=!isCashedOut&&outcomeSummary.tone==='correct';
   const isLost=!isCashedOut&&outcomeSummary.tone==='incorrect';
@@ -1008,22 +1016,44 @@ function predictionCard(r,expanded=false){
   const isBonus=Boolean(r.isBonus||isBonusTicket(r));
   const date=new Date(r.created);
   const c=r.calculation;
+  // Historical values only: never fetch or recalculate odds here.
+  const historicalOdd=value=>{
+    if(value==null||value==='')return '—';
+    const n=Number(value);
+    return Number.isFinite(n)&&n>=1?n.toFixed(2):'—';
+  };
+  const hasTotalOdd=c?.mode==='combo'||items.length===1;
+  const totalOdd=hasTotalOdd?historicalOdd(c?.factor):null;
   const hasCalc=c&&Number.isFinite(c.used)&&Number.isFinite(c.result)&&c.used>=0&&c.result>=0;
-  const wonAmount=Number(r.payout_clp||c?.result||0);
-  const amountLabel=isCashedOut?'Cash out':(isWon||isLost)?'Ganancia':'Ganancia posible';
-  const amountValue=isCashedOut?cashedOutAmount:isWon?wonAmount:isLost?0:c?.result;
+  const readPaid=v=>v==null||v===''||!Number.isFinite(Number(v))||Number(v)<0?null:Number(v);
+  const settlements=Array.isArray(r.settlements)?r.settlements:[];
+  const confirmedAmounts=settlements.map(s=>readPaid(s.amount));
+  const settledAmount=confirmedAmounts.length&&confirmedAmounts.every(v=>v!==null)?confirmedAmounts.reduce((sum,v)=>sum+v,0):null;
+  const recordedPayment=readPaid(r.payout_clp??r.record?.payout_clp)??settledAmount;
+  const amountLabel=isCashedOut?'Cobrado por cash out':isWon?'Pago registrado':isLost?'Pago final':outcomeSummary.resolved?'Pago registrado':'Ganancia posible';
+  const amountValue=isCashedOut?cashedOutAmount:isLost?0:outcomeSummary.resolved?recordedPayment:c?.result;
   const typeLabel=(c?.mode==='combo'?'Combinada':items.length===1?'Individual':'Selecciones múltiples')+` · ${items.length} ${items.length===1?'sel.':'seles.'}`;
   const first=items[0];
   const firstMatch=first?fixtureFor(first,matches):null;
-  const cashout=!isCashedOut&&!isWon&&!isLost&&typeof ticketCashoutQuote==='function'?ticketCashoutQuote(r,matches):{available:false,amountClp:0};
+  const cashout=!outcomeSummary.resolved&&!isCashedOut&&!isWon&&!isLost&&typeof ticketCashoutQuote==='function'?ticketCashoutQuote(r,matches):{available:false,amountClp:0};
 
-  return `<article class="ticket8 compact-ticket prediction-ticket"><div class="ticketHead"><div style="flex:0 0 auto;white-space:nowrap"><b>ATLANTIS <em>BET</em></b><small>Ticket #${escapeHTML(String(r.id||'').slice(0,8).toUpperCase())}</small></div><div class="ticket-meta" style="min-width:0;text-align:right"><b>${escapeHTML(typeLabel)}</b><div class="ticket-status-row" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end">${isBonus?'<span class="ticketStatus">Saldo de bono</span>':''}<span class="ticketStatus ${tone} prediction-ticket-status">${escapeHTML(state)}</span></div></div></div><div class="ticketBody"><small>${escapeHTML(Number.isFinite(+date)?date.toLocaleString('es-CL',{timeZone:'America/Santiago'}):'Fecha no disponible')}</small><details ${expanded?'open':''}><summary><div class="prediction-preview-wrap">${first?`<div class="prediction-preview">${predictionTeam(first.home,firstMatch?.homeLogo||first.homeLogo)}${predictionTeam(first.away,firstMatch?.awayLogo||first.awayLogo)}</div>`:'Sin encuentros'}${items.length>1?`<small>+ ${items.length-1} encuentro(s)</small>`:''}</div><span class="prediction-open-label">Ver detalle del ticket</span><span class="prediction-close-label">Ocultar detalle</span></summary>${items.map(x=>{const m=fixtureFor(x,matches),outcome=predictionOutcome(x,m);return `<div class="ticketselection"><div><div class="prediction-selection-head"><small>${escapeHTML(cleanLeagueName(x.competition))}</small><span class="prediction-state ${outcome.tone}"><span aria-hidden="true">${outcome.icon}</span> ${escapeHTML(outcome.label)}</span></div>${m?`<button type="button" class="ticket-match-link" data-match="${escapeHTML(m.id)}" aria-label="Ver encuentro ${escapeHTML(cleanTeamName(x.home))} contra ${escapeHTML(cleanTeamName(x.away))}">${predictionTeam(x.home,m.homeLogo||x.homeLogo)}${predictionTeam(x.away,m.awayLogo||x.awayLogo)}<small>Ver encuentro ›</small></button>`:predictionTeam(x.home,x.homeLogo)+predictionTeam(x.away,x.awayLogo)}<span>Pronóstico: ${escapeHTML(x.pick)}${x.market&&x.market!=='Resultado del partido'?' · '+escapeHTML(x.market):''}</span></div>${m&&['finished','live'].includes(m.status)?`<b>${escapeHTML(m.score||'—')}</b>`:''}</div>`}).join('')}</details></div><div class="ticketFoot prediction-summary">${hasCalc?`<div><small>Monto utilizado</small><b>${formatPoints(c.used)} CLP</b></div><div><small>${escapeHTML(amountLabel)}</small><b class="prediction-result">${formatPoints(amountValue)} CLP</b></div>`:'<small class="prediction-legacy">Cálculo no guardado en la versión anterior.</small>'}</div><div class="prediction-actions" style="display:flex;gap:8px;flex-wrap:wrap">${cashout.available?`<button type="button" class="primary" data-cashout-ticket="${escapeHTML(r.id)}">Cashout (${formatPoints(cashout.amountClp)} CLP)</button>`:''}<button type="button" data-share-prediction="${escapeHTML(r.id)}">Compartir ticket</button></div></article>`;
+  return `<article class="ticket8 compact-ticket prediction-ticket"><div class="ticketHead"><div style="flex:0 0 auto;white-space:nowrap"><b>ATLANTIS <em>BET</em></b><small>Ticket #${escapeHTML(String(r.id||'').slice(0,8).toUpperCase())}</small></div><div class="ticket-meta" style="min-width:0;text-align:right"><b>${escapeHTML(typeLabel)}</b><div class="ticket-status-row" style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end">${isBonus?'<span class="ticketStatus">Saldo de bono</span>':''}<span class="ticketStatus ${tone} prediction-ticket-status">${escapeHTML(state)}</span></div></div></div><div class="ticketBody"><small>${escapeHTML(Number.isFinite(+date)?date.toLocaleString('es-CL',{timeZone:'America/Santiago'}):'Fecha no disponible')}</small>${hasTotalOdd?`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;margin:0 0 10px;border:1px solid #38546a;border-radius:8px;background:rgba(8,16,26,.18)"><small style="margin:0">${items.length===1?'Cuota original':'Cuota total'}</small><b style="color:inherit;font-variant-numeric:tabular-nums;white-space:nowrap">${totalOdd}</b></div>`:''}<details ${expanded?'open':''}><summary><div class="prediction-preview-wrap">${first?`<div class="prediction-preview">${predictionTeam(first.home,firstMatch?.homeLogo||first.homeLogo)}${predictionTeam(first.away,firstMatch?.awayLogo||first.awayLogo)}</div>`:'Sin encuentros'}${items.length>1?`<small>+ ${items.length-1} encuentro(s)</small>`:''}</div><span class="prediction-open-label">Ver detalle del ticket</span><span class="prediction-close-label">Ocultar detalle</span></summary>${items.map(x=>{const m=fixtureFor(x,matches),outcome=ticketDisplaySelection(x,m,r);return `<div class="ticketselection"><div><div class="prediction-selection-head"><small>${escapeHTML(cleanLeagueName(x.competition))}</small><span class="prediction-state ${outcome.tone}"><span aria-hidden="true">${outcome.icon}</span> ${escapeHTML(outcome.label)}</span></div>${m?`<button type="button" class="ticket-match-link" data-match="${escapeHTML(m.id)}" aria-label="Ver encuentro ${escapeHTML(cleanTeamName(x.home))} contra ${escapeHTML(cleanTeamName(x.away))}">${predictionTeam(x.home,m.homeLogo||x.homeLogo)}${predictionTeam(x.away,m.awayLogo||x.awayLogo)}<small>Ver encuentro ›</small></button>`:predictionTeam(x.home,x.homeLogo)+predictionTeam(x.away,x.awayLogo)}<span>Pronóstico: ${escapeHTML(x.pick)}${x.market&&x.market!=='Resultado del partido'?' · '+escapeHTML(x.market):''}</span><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-top:7px"><small style="margin:0">Cuota original</small><b style="color:inherit;white-space:nowrap;font-variant-numeric:tabular-nums">${historicalOdd(x.factor??x.odds)}</b></div></div>${m&&['finished','live'].includes(m.status)?`<b style="white-space:nowrap;flex-shrink:0">${escapeHTML(m.score||'—')}</b>`:''}</div>`}).join('')}</details></div><div class="ticketFoot prediction-summary">${hasCalc?`<div><small>Monto utilizado</small><b>${formatPoints(c.used)} CLP</b></div><div><small>${escapeHTML(amountLabel)}</small><b class="prediction-result">${amountValue==null?'—':formatPoints(amountValue)+' CLP'}</b></div>`:'<small class="prediction-legacy">Cálculo no guardado en la versión anterior.</small>'}</div><div class="prediction-actions" style="display:flex;gap:8px;flex-wrap:wrap">${cashout.available?`<button type="button" class="primary" data-cashout-ticket="${escapeHTML(r.id)}">Cashout (${formatPoints(cashout.amountClp)} CLP)</button>`:''}<button type="button" data-share-prediction="${escapeHTML(r.id)}">Compartir ticket</button></div></article>`;
 }
 function predictionConfirmation(r){general(`<section class="prediction-confirm" role="status"><div class="prediction-check" aria-hidden="true">✓</div><h2>Ticket guardado</h2><p>Tu pronóstico se guardó correctamente.</p></section>${predictionCard(r,false)}<p class="muted prediction-confirm-note">Monto utilizado: ${formatPoints(r.calculation.used)} CLP · saldo: ${pointsText()}.</p><button class="primary prediction-done" data-account="tickets">Ver mis tickets</button>`);$('generalBody').classList.add('prediction-confirm-body');}
 
 function filterTicketRecords(all,flt){
   if(flt==='bonus_balance')return all.filter(r=>Boolean(r.isBonus||isBonusTicket(r)));
-  return filterRecords(all,matches,flt);
+  return all.filter(r=>{
+    if(flt==='all')return true;
+    const o=ticketDisplayOutcome(r,matches);
+    const cash=cashoutInfo(r).isCashedOut;
+    const resolved=o.resolved||cash;
+    if(flt==='Resuelto')return resolved;
+    if(flt==='Ganados')return resolved&&!cash&&o.tone==='correct';
+    if(flt==='Perdidos')return resolved&&!cash&&o.tone==='incorrect';
+    if(flt==='Otros resueltos')return resolved&&(cash||!['correct','incorrect'].includes(o.tone));
+    return !resolved&&o.label===flt;
+  });
 }
 
 function predictionHistory(){
@@ -1675,7 +1705,7 @@ function restrictedWallet(tab=walletTab){
 // --- [FIN BLOQUE 5: BILLETERA, BONOS, DEPÓSITOS Y RETIROS] ---
 
 // --- [BLOQUE 6: CUENTA, AYUDA, FAVORITOS Y EVENTOS GLOBALES] ---
-async function accountView(view='menu'){if(!demoUser){auth(false);return}if(view==='checkout'||view==='deposit'){restrictedWallet('deposit');return}if(view==='withdraw'){restrictedWallet('withdraw');return}if(view==='wallet'){if(typeof refreshActiveBonus==='function'){await refreshActiveBonus();}walletMenuOpen=true;refreshSlips();general(`<h2>Mi billetera</h2><p class="muted">Saldo sincronizado con tu cuenta.</p>${typeof renderWalletSourceSelectorHTML==='function'?renderWalletSourceSelectorHTML():''}<div style="display:flex;gap:10px;margin-top:14px"><button type="button" class="primary" data-wallet-tab="deposit">Depósito</button><button type="button" class="secondary" data-wallet-tab="withdraw">Retiro</button></div>`);return}if(['tickets','history'].includes(view)){general('<button class="backAccount" data-account="menu">‹ Mi cuenta</button>'+predictionHistory());$('generalModal').classList.add('accountwide');return}if(view==='bonuses'){const bonusesHtml=typeof renderProfileBonusesSection==='function'?renderProfileBonusesSection():'<p class="muted">Sección de bonos no disponible.</p>';general('<button class="backAccount" data-account="menu">‹ Mi cuenta</button><h2>Mis bonos</h2><p class="muted">Revisa tu bono activo, tu progreso de rollover y canjea códigos.</p>'+bonusesHtml);$('generalModal').classList.add('accountwide');return}const menu=[['profile','Mi perfil','user'],['wallet','Mi billetera','wallet'],['bonuses','Mis bonos','gift'],['tickets','Mis tickets','ticket'],['verify','Verificación','shield'],['settings','Configuración','settings'],['responsible','Juego responsable','shield'],['help','Centro de ayuda','help']];const icons={wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h3"/>',gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13m-9-9h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7zm4.5-4a2.5 2.5 0 1 1 0-5c1.5 0 3 2 4.5 5 1.5-3 3-5 4.5-5a2.5 2.5 0 1 1 0 5"/>',history:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',user:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',ticket:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 6v12"/>',list:'<path d="M5 6h14M5 12h14M5 18h14"/>',shield:'<path d="M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6z"/>',settings:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3v2m-1 3h.01"/>'};let body='';if(view==='menu'){body=`<div class="drawerBrand">ATLANTIS <em>BET</em></div><div class="demoProfile"><span class="avatar">${shirt}</span><div><b>${escapeHTML(visibleName())}</b><small>Cuenta personal</small></div></div><nav class="drawerNav">${menu.map(([k,n,i])=>`<button data-account="${k}"><svg viewBox="0 0 24 24">${icons[i]}</svg>${n}<span>›</span></button>`).join('')}</nav><div class="drawerBottom"><small>Español · Chile</small><button data-real-logout>Cerrar sesión</button></div>`}else if(view==='tickets'){body=ticketList()}else if(view==='history'){body=`<h2>Mis movimientos</h2><p class="muted">Historial local de simulación.</p><div class="historyTable">${getTickets().map(t=>`<button data-ticket-id="${t.id}" class="movement"><span><b>Ticket #${t.id}</b><small>${escapeHTML(t.date)}</small></span><span>${escapeHTML(cleanTeamName(t.home))} — ${escapeHTML(cleanTeamName(t.away))}</span><span class="ticketStatus">${t.status}</span><span>›</span></button>`).join('')}</div>`}else if(view==='profile'){body=`<h2>Mi perfil</h2><p>Cuenta personal</p><div class="profileFields"><div><small>Nombre visible</small><b>${escapeHTML(visibleName())}</b></div><div><small>País</small><b>${escapeHTML(countryNames[currentUser?.user_metadata?.residence_country||profile?.country||'']||'Sin especificar')}</b></div><div><small>Zona horaria</small><b>America/Santiago</b></div><div><small>Estado</small><b>Sesión autenticada</b></div><div><small>Correo electrónico</small><b>${escapeHTML(currentUser.email)}</b></div></div><div class="profile-actions"><button class="primary" data-edit-profile>Editar perfil y preferencias</button></div>`}else if(view==='verify'){body=verificationView()}else if(view==='settings'){body='<h2>Configuración</h2><div class="profileFields"><div><small>Idioma</small><b>Español</b></div><div><small>Zona horaria</small><b>Chile continental</b></div><div><small>Correo</small><b>'+escapeHTML(currentUser.email)+'</b></div></div><p>El portal intenta cerrar la sesión tras 30 minutos sin actividad, incluso al volver a abrir el navegador. Esta protección es local.</p><div class="settings-security"><h3>Seguridad de la cuenta</h3><p>Recibe un enlace en tu correo para establecer una nueva contraseña.</p><button class="primary" data-account-recover>Cambiar contraseña</button><button data-edit-profile>Preferencias de cuenta</button></div>'}else if(view==='help'){body=helpContent()}else{body=`<h2>${menu.find(x=>x[0]===view)?.[1]||'Mi cuenta'}</h2><p>Vista de demostración. No se solicitan datos personales.</p>${view==='responsible'?'<p>Establece límites de tiempo, descansa y evita utilizar dinero destinado a gastos esenciales.</p>':''}`};general((view==='menu'?'':'<button class="backAccount" data-account="menu">‹ Mi cuenta</button>')+body);$('generalModal').classList.add(view==='menu'?'accountdrawer':'accountwide')}
+async function accountView(view='menu'){if(!demoUser){auth(false);return}if(view==='checkout'||view==='deposit'){restrictedWallet('deposit');return}if(view==='withdraw'){restrictedWallet('withdraw');return}if(view==='wallet'){if(typeof refreshActiveBonus==='function'){await refreshActiveBonus();}walletMenuOpen=true;refreshSlips();general(`<h2>Mi billetera</h2><p class="muted">Saldo sincronizado con tu cuenta.</p>${typeof renderWalletSourceSelectorHTML==='function'?renderWalletSourceSelectorHTML():''}<div style="display:flex;gap:10px;margin-top:14px"><button type="button" class="primary" data-wallet-tab="deposit">Depósito</button><button type="button" class="secondary" data-wallet-tab="withdraw">Retiro</button></div>`);return}if(['tickets','history'].includes(view)){general('<button class="backAccount" data-account="menu">‹ Mi cuenta</button>'+predictionHistory());$('generalModal').classList.add('accountwide');return}if(view==='bonuses'){general('<button class="backAccount" data-account="menu">‹ Mi cuenta</button><h2>Mis bonos</h2><p class="muted">Consulta tu saldo promocional y las condiciones del bono.</p>'+renderProfileBonusesSection());$('generalModal').classList.add('accountwide');const panel=$('generalBody').querySelector('[data-bonus-panel]');const owner=currentUser?.id;await refreshActiveBonus();if(owner===currentUser?.id&&panel?.isConnected&&$('generalModal').open&&!$('atlPromoCodeInput')?.value)redrawBonusPanel();return}const menu=[['profile','Mi perfil','user'],['wallet','Mi billetera','wallet'],['bonuses','Mis bonos','gift'],['tickets','Mis tickets','ticket'],['verify','Verificación','shield'],['settings','Configuración','settings'],['responsible','Juego responsable','shield'],['help','Centro de ayuda','help']];const icons={wallet:'<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M3 9h18m-5 5h3"/>',gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13m-9-9h18v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7zm4.5-4a2.5 2.5 0 1 1 0-5c1.5 0 3 2 4.5 5 1.5-3 3-5 4.5-5a2.5 2.5 0 1 1 0 5"/>',history:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',user:'<circle cx="12" cy="8" r="3"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/>',ticket:'<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 6v12"/>',list:'<path d="M5 6h14M5 12h14M5 18h14"/>',shield:'<path d="M12 2l8 4v6c0 5-8 10-8 10S4 17 4 12V6z"/>',settings:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9 9a3 3 0 1 1 4 3v2m-1 3h.01"/>'};let body='';if(view==='menu'){body=`<div class="drawerBrand">ATLANTIS <em>BET</em></div><div class="demoProfile"><span class="avatar">${shirt}</span><div><b>${escapeHTML(visibleName())}</b><small>Cuenta personal</small></div></div><nav class="drawerNav">${menu.map(([k,n,i])=>`<button data-account="${k}"><svg viewBox="0 0 24 24">${icons[i]}</svg>${n}<span>›</span></button>`).join('')}</nav><div class="drawerBottom"><small>Español · Chile</small><button data-real-logout>Cerrar sesión</button></div>`}else if(view==='tickets'){body=ticketList()}else if(view==='history'){body=`<h2>Mis movimientos</h2><p class="muted">Historial local de simulación.</p><div class="historyTable">${getTickets().map(t=>`<button data-ticket-id="${t.id}" class="movement"><span><b>Ticket #${t.id}</b><small>${escapeHTML(t.date)}</small></span><span>${escapeHTML(cleanTeamName(t.home))} — ${escapeHTML(cleanTeamName(t.away))}</span><span class="ticketStatus">${t.status}</span><span>›</span></button>`).join('')}</div>`}else if(view==='profile'){body=`<h2>Mi perfil</h2><p>Cuenta personal</p><div class="profileFields"><div><small>Nombre visible</small><b>${escapeHTML(visibleName())}</b></div><div><small>País</small><b>${escapeHTML(countryNames[currentUser?.user_metadata?.residence_country||profile?.country||'']||'Sin especificar')}</b></div><div><small>Zona horaria</small><b>America/Santiago</b></div><div><small>Estado</small><b>Sesión autenticada</b></div><div><small>Correo electrónico</small><b>${escapeHTML(currentUser.email)}</b></div></div><div class="profile-actions"><button class="primary" data-edit-profile>Editar perfil y preferencias</button></div>`}else if(view==='verify'){body=verificationView()}else if(view==='settings'){body='<h2>Configuración</h2><div class="profileFields"><div><small>Idioma</small><b>Español</b></div><div><small>Zona horaria</small><b>Chile continental</b></div><div><small>Correo</small><b>'+escapeHTML(currentUser.email)+'</b></div></div><p>El portal intenta cerrar la sesión tras 30 minutos sin actividad, incluso al volver a abrir el navegador. Esta protección es local.</p><div class="settings-security"><h3>Seguridad de la cuenta</h3><p>Recibe un enlace en tu correo para establecer una nueva contraseña.</p><button class="primary" data-account-recover>Cambiar contraseña</button><button data-edit-profile>Preferencias de cuenta</button></div>'}else if(view==='help'){body=helpContent()}else{body=`<h2>${menu.find(x=>x[0]===view)?.[1]||'Mi cuenta'}</h2><p>Vista de demostración. No se solicitan datos personales.</p>${view==='responsible'?'<p>Establece límites de tiempo, descansa y evita utilizar dinero destinado a gastos esenciales.</p>':''}`};general((view==='menu'?'':'<button class="backAccount" data-account="menu">‹ Mi cuenta</button>')+body);$('generalModal').classList.add(view==='menu'?'accountdrawer':'accountwide')}
 function helpContent(){return `<section class="help20"><div class="help-hero"><small>ATLANTIS / SOPORTE</small><h2>¿En qué podemos ayudarte?</h2><p>Encuentra respuestas sobre tu cuenta, seguridad, datos deportivos y actividad.</p></div><label class="help-search">Buscar una pregunta<input type="search" id="helpQuery" placeholder="Ej. recuperar contraseña" autocomplete="off"></label><div class="help-categories">${[['Cuenta y acceso',[['¿Cómo creo una cuenta?','Selecciona Registrarse, completa los datos, confirma tu correo e inicia sesión. También puedes utilizar Google.'],['¿Olvidé mi contraseña, qué hago?','En Iniciar sesión, pulsa ¿Olvidaste tu contraseña? y sigue el enlace que recibas. No compartas el enlace ni el código.'],['¿Cómo cambio mi nombre o país?','En Mi cuenta > Mi perfil > Editar perfil y preferencias. El país declarado no acredita residencia ni identidad.'],['¿Por qué se cerró mi sesión?','El portal aplica un cierre local por inactividad. Si ocurre, vuelve a iniciar sesión.']]],['Seguridad y verificación',[['¿Qué significa correo confirmado?','Que se ha comprobado el acceso al correo. No equivale a una verificación de identidad o de mayoría de edad.'],['¿Qué hago si no reconozco un cambio de contraseña?','Protege tu correo, restablece la contraseña desde el portal y cierra las sesiones que no reconozcas. Nunca facilites contraseñas o códigos a terceros.'],['¿Puedo enviar mi cédula o RUT?','No envíes documentos personales por correo, chat o formularios no habilitados. Utiliza exclusivamente la sección Verificación cuando esté habilitada.']]],['Encuentros y resultados',[['¿Cómo busco un encuentro?','Usa la lupa, escribe el equipo o competición y revisa el filtro temporal. En vivo muestra encuentros en curso; Resultados muestra encuentros finalizados.'],['¿Cómo guardo un favorito?','Pulsa la estrella del encuentro. Si tienes sesión, el portal intenta sincronizar tus favoritos.'],['¿Qué pasa si un marcador es incorrecto?','Identifica los equipos, competición y fecha. Los datos proceden de una fuente deportiva externa; una corrección requiere información verificable.'],['¿Qué ocurre con un partido suspendido?','Se mantiene el estado informado por el proveedor; no se presenta como finalizado.']]],['Privacidad y bienestar',[['¿Qué información guarda el navegador?','Consulta la política de cookies y almacenamiento para ver los datos locales y cómo eliminarlos.'],['¿Cómo puedo descansar del servicio?','Cierra sesión y deja de utilizar el portal. Consulta Juego responsable para obtener orientación.'],['¿Cómo informo un problema?','Anota la fecha, pantalla, navegador y descripción. No incluyas claves, códigos, documentos o datos bancarios. El canal humano aún no está habilitado.']]]].map(([group,items])=>`<section class="help-group"><h3>${group}</h3>${items.map(([q,a])=>`<details class="help-item"><summary>${q}<span aria-hidden="true">+</span></summary><p>${a}</p></details>`).join('')}</section>`).join('')}</div><p id="helpEmpty" hidden>No encontramos preguntas con esa búsqueda.</p></section>`}
 document.addEventListener('input',e=>{if(e.target.id!=='helpQuery')return;const norm=v=>v.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');const q=norm(e.target.value.trim());let n=0;document.querySelectorAll('.help-group').forEach(g=>{let count=0;g.querySelectorAll('.help-item').forEach(d=>{d.hidden=!norm(d.textContent).includes(q);if(!d.hidden){count++;n++}});g.hidden=!count});$('helpEmpty').hidden=n>0});
 function favorites(){const list=[...fav].map(id=>matches.find(m=>m.id===id)).filter(Boolean);general(`<div class="favorite-title"><h2>Tus partidos favoritos</h2><small>${list.length} guardados</small></div><p class="muted">${currentUser?'Consulta tus encuentros guardados.':'Inicia sesión para sincronizar tus favoritos con tu cuenta.'}</p><div class="favorite-list">${list.map(m=>`<article class="favorite-card"><div class="favorite-meta"><img src="${img(m.league)}" alt="">${escapeHTML(cleanLeagueName(name(m.league),m.league))}<span>${fmt(m.date)}</span></div><button data-match="${m.id}" class="favorite-match"><span><b>${m.homeLogo?`<img class="team-logo" src="${escapeHTML(m.homeLogo)}" alt="">`:""}${escapeHTML(cleanTeamName(m.home))}</b><b>${m.awayLogo?`<img class="team-logo" src="${escapeHTML(m.awayLogo)}" alt="">`:""}${escapeHTML(cleanTeamName(m.away))}</b></span><span>${escapeHTML(label[m.status])}<strong>${escapeHTML(m.score)}</strong></span></button><button class="favorite-delete" data-fav="${m.id}" aria-label="Quitar favorito" aria-pressed="true">★</button></article>`).join('')||'<div class="empty"><h3>Aún no tienes favoritos</h3><p>Guarda encuentros con la estrella.</p></div>'}</div>`)}
@@ -1773,11 +1803,16 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button');i
   if('redeemPromo' in d){
     const input=$('atlPromoCodeInput');
     const msgEl=$('atlPromoMessage');
+    const panel=b.closest('[data-bonus-panel]');
+    const owner=currentUser?.id;
     b.disabled=true;
-    const res=typeof redeemPromoCode==='function'?await redeemPromoCode(input?.value||''):{ok:false,message:'Función no disponible.'};
-    b.disabled=false;
-    if(msgEl)msgEl.textContent=res.message;
-    if(res.ok&&input)input.value='';
+    try{
+      const res=typeof redeemPromoCode==='function'?await redeemPromoCode(input?.value||''):{ok:false,message:'Función no disponible.'};
+      if(owner!==currentUser?.id||!panel?.isConnected||!$('generalModal')?.open)return;
+      if(res.ok){redrawBonusPanel(res.message,'success');}
+      else if(msgEl){msgEl.textContent=res.message;msgEl.style.color='#ffb2b2';}
+    }catch(err){if(owner===currentUser?.id&&panel?.isConnected&&msgEl){msgEl.textContent='No se pudo confirmar el canje. Revisa el estado de tu bono antes de reintentar.';msgEl.style.color='#ffb2b2';}}
+    finally{b.disabled=false;}
     return;
   }
   if('selectSavedAccount' in d){useSavedAccount=true;addingNewAccount=false;walletMessage='';restrictedWallet('withdraw');return}

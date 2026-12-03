@@ -52,16 +52,21 @@ const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({
 }[c]));
 
 const fmtCLP = n => new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' }).format(Number(n) || 0);
+
 const displayDate = d => {
   if (!d) return '—';
   const dt = d instanceof Date ? d : new Date(d);
   if (!Number.isFinite(+dt)) return '—';
   return new Intl.DateTimeFormat('es-CL', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(dt);
 };
+
 const dayKey = d => {
+  if (!d) return '';
+  const dt = d instanceof Date ? d : new Date(d);
+  if (!Number.isFinite(+dt)) return '';
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
-      .formatToParts(d)
+      .formatToParts(dt)
       .map(p => [p.type, p.value])
   );
   return `${parts.year}-${parts.month}-${parts.day}`;
@@ -309,12 +314,13 @@ function initMatchesTab() {
       }
 
       const btn = $('saveMatchStateBtn');
+      const targetMatch = selectedMatch;
       btn.disabled = true;
       try {
-        const isManual = selectedMatch.source === 'manual' && selectedMatch.rawManualId;
+        const isManual = targetMatch.source === 'manual' && targetMatch.rawManualId;
         const fixtureKey = isManual
-          ? String(selectedMatch.rawManualId)
-          : String(selectedMatch.id || '').replace(/\D+/g, '');
+          ? String(targetMatch.rawManualId)
+          : String(targetMatch.id || '').replace(/\D+/g, '');
 
         if (!fixtureKey) throw new Error('ID de partido inválido.');
 
@@ -328,23 +334,27 @@ function initMatchesTab() {
         if (stateErr) throw stateErr;
 
         if (nextSt === 'finished') {
-          await client.rpc('atl_finish_fixture', {
+          const { error: finishErr } = await client.rpc('atl_finish_fixture', {
             p_fixture_id: fixtureKey,
             p_home_goals: hg,
             p_away_goals: ag,
             p_match_status: 'finished'
           });
+          if (finishErr) throw finishErr;
         }
 
         await loadSports(true);
-        notifyAdmin('Partido actualizado', `${selectedMatch.home} — ${selectedMatch.away} (${hg} - ${ag})`);
+        notifyAdmin('Partido actualizado', `${targetMatch.home} — ${targetMatch.away} (${hg} - ${ag})`);
+        if (!$('finishMatchBox')?.isConnected) return;
         selectedMatch = null;
         renderFinishBox();
         filter();
       } catch (err) {
-        $('matchStateMsg').textContent = err.message || 'No se pudo actualizar el partido.';
+        if ($('matchStateMsg')?.isConnected) {
+          $('matchStateMsg').textContent = err.message || 'No se pudo actualizar el partido.';
+        }
       } finally {
-        btn.disabled = false;
+        if (btn.isConnected) btn.disabled = false;
       }
     };
   };
@@ -417,25 +427,42 @@ async function loadOddsAdmin(root) {
   if (!root) return;
   root.textContent = 'Cargando partidos y cuotas…';
 
-  const [{ data: oddsRows, error: oErr }, { data: manualRows, error: mErr }] = await Promise.all([
+  const [
+    { data: oddsRows, error: oErr },
+    { data: manualRows, error: mErr },
+    { data: feedRows, error: fErr }
+  ] = await Promise.all([
     client.from('atl_sports_odds').select('fixture_id,bookmaker_id,home,draw,away,extra_markets,fetched_at'),
-    client.from('atl_manual_fixtures').select('id,competition,home,away,kickoff,status,archived,reference_home,reference_draw,reference_away').eq('archived', false)
+    client.from('atl_manual_fixtures').select('id,competition,home,away,kickoff,status,archived,reference_home,reference_draw,reference_away').eq('archived', false),
+    client.from('atl_sports_feed').select('fixture_id').order('fixture_date', { ascending: false }).limit(1000)
   ]);
 
   if (!root.isConnected) return;
-  if (oErr || mErr) {
+  if (oErr || mErr || fErr) {
     root.textContent = 'No se pudieron cargar las cuotas desde Supabase.';
     return;
   }
 
+  const validFeedIds = new Set(
+    (feedRows || [])
+      .map(r => String(r.fixture_id ?? '').trim())
+      .filter(id => /^\d+$/.test(id))
+  );
+
   const oddsByFixture = new Map();
   for (const r of (oddsRows || [])) {
-    const prev = oddsByFixture.get(r.fixture_id);
-    if (!prev || Number(r.bookmaker_id) === 999) {
-      oddsByFixture.set(r.fixture_id, {
+    const key = String(r.fixture_id ?? '').trim();
+    if (!/^\d+$/.test(key)) continue;
+    validFeedIds.add(key);
+    const prev = oddsByFixture.get(key);
+    const isAdminOverride = Number(r.bookmaker_id) === 999;
+    if (!prev || isAdminOverride) {
+      oddsByFixture.set(key, {
         ...prev,
         ...r,
-        extra_markets: { ...(prev?.extra_markets || {}), ...(r.extra_markets || {}) }
+        extra_markets: isAdminOverride
+          ? { ...(r.extra_markets || {}) }
+          : { ...(prev?.extra_markets || {}), ...(r.extra_markets || {}) }
       });
     }
   }
@@ -443,37 +470,45 @@ async function loadOddsAdmin(root) {
   const nowMs = Date.now();
   const cutoffPastMs = nowMs - (3 * 60 * 60 * 1000);
 
-  const feedItems = (matches || []).map(m => {
-    const numId = Number(String(m.id || '').replace(/\D+/g, ''));
-    const od = oddsByFixture.get(numId);
-    const ex = od?.extra_markets || {};
-    const ts = m.date ? new Date(m.date).getTime() : 0;
-    const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
-    const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
+  const feedItems = (matches || [])
+    .filter(m => m.source !== 'manual')
+    .map(m => {
+      const rawStr = String(m.id || '').trim();
+      const digitsMatch = rawStr.match(/^(?:AF-)?(\d+)$/i) || rawStr.match(/(\d{1,20})/);
+      const digitsOnly = digitsMatch ? digitsMatch[1] : '';
+      const isInFeed = Boolean(digitsOnly && validFeedIds.has(digitsOnly));
+      const od = digitsOnly ? oddsByFixture.get(digitsOnly) : null;
+      const ex = od?.extra_markets || {};
+      const ts = m.date ? new Date(m.date).getTime() : 0;
+      const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
+      const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
 
-    return {
-      source: 'feed',
-      key: String(numId || m.id),
-      title: `${m.home} — ${m.away}`,
-      league: m.competition || name(m.league),
-      ts,
-      dateText: ts > 0 ? displayDate(new Date(ts)) : '—',
-      started,
-      isFinished,
-      statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
-      home: od?.home ?? '',
-      draw: od?.draw ?? '',
-      away: od?.away ?? '',
-      extraMarkets: ex
-    };
-  });
+      return {
+        source: isInFeed ? 'feed' : 'secondary',
+        canSaveOdds: isInFeed,
+        key: digitsOnly || rawStr,
+        title: `${m.home} — ${m.away}`,
+        league: m.competition || name(m.league),
+        ts,
+        dateText: ts > 0 ? displayDate(new Date(ts)) : '—',
+        started,
+        isFinished,
+        statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
+        home: od?.home ?? '',
+        draw: od?.draw ?? '',
+        away: od?.away ?? '',
+        extraMarkets: ex
+      };
+    });
 
   const manualItems = (manualRows || []).map(mf => {
     const ts = mf.kickoff ? new Date(mf.kickoff).getTime() : 0;
     const isFinished = mf.status === 'finished' || mf.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && mf.status !== 'live');
     const started = mf.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
+    const manualOddsRow = oddsByFixture.get(String(mf.id ?? '').trim());
     return {
       source: 'manual',
+      canSaveOdds: true,
       key: mf.id,
       title: `${mf.home} — ${mf.away}`,
       league: mf.competition || 'Propio',
@@ -482,10 +517,10 @@ async function loadOddsAdmin(root) {
       started,
       isFinished,
       statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
-      home: mf.reference_home ?? '',
-      draw: mf.reference_draw ?? '',
-      away: mf.reference_away ?? '',
-      extraMarkets: {}
+      home: mf.reference_home ?? manualOddsRow?.home ?? '',
+      draw: mf.reference_draw ?? manualOddsRow?.draw ?? '',
+      away: mf.reference_away ?? manualOddsRow?.away ?? '',
+      extraMarkets: manualOddsRow?.extra_markets ? { ...manualOddsRow.extra_markets } : {}
     };
   });
 
@@ -509,6 +544,7 @@ async function loadOddsAdmin(root) {
 
   const renderEditor = () => {
     const host = root.querySelector('#oddsEditorBox');
+    if (!host) return;
     if (!selectedItem) {
       host.innerHTML = '';
       return;
@@ -521,7 +557,7 @@ async function loadOddsAdmin(root) {
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
           <div>
             <h3 style="margin:0">Editar cuotas: ${escape(selectedItem.title)}</h3>
-            <small>${escape(selectedItem.league)} · ${escape(selectedItem.dateText)} · ${escape(selectedItem.statusText)}</small>
+            <small>${escape(selectedItem.league)} · ${escape(selectedItem.dateText)} · ${escape(selectedItem.statusText)}${!selectedItem.canSaveOdds ? ' · No figura en atl_sports_feed' : ''}</small>
           </div>
           <button type="button" id="closeOddsEditor">Cerrar</button>
         </div>
@@ -570,6 +606,11 @@ async function loadOddsAdmin(root) {
     };
 
     host.querySelector('#saveAllOddsBtn').onclick = async () => {
+      if (!selectedItem.canSaveOdds) {
+        alert('Este encuentro no existe en atl_sports_feed. Para evitar crear registros falsos, agrégualo primero en atl_sports_feed o en Encuentros propios.');
+        return;
+      }
+
       const h = parseOdd(host.querySelector('#edHome').value);
       const d = parseOdd(host.querySelector('#edDraw').value);
       const a = parseOdd(host.querySelector('#edAway').value);
@@ -603,27 +644,29 @@ async function loadOddsAdmin(root) {
       if (Object.keys(totalGoals).length) extraMarkets.total_goals = totalGoals; else delete extraMarkets.total_goals;
 
       const btn = host.querySelector('#saveAllOddsBtn');
+      const targetItem = selectedItem;
       btn.disabled = true;
       try {
         const { error } = await client.rpc('atl_admin_save_odds', {
-          p_source: selectedItem.source,
-          p_fixture_key: String(selectedItem.key),
+          p_source: targetItem.source,
+          p_fixture_key: String(targetItem.key),
           p_home: h,
           p_draw: d,
           p_away: a,
           p_extra_markets: extraMarkets
         });
         if (error) throw error;
-        selectedItem.home = h;
-        selectedItem.draw = d ?? '';
-        selectedItem.away = a;
-        selectedItem.extraMarkets = extraMarkets;
-        notifyAdmin('Cuotas guardadas', selectedItem.title);
-        renderList();
+        targetItem.home = h;
+        targetItem.draw = d ?? '';
+        targetItem.away = a;
+        targetItem.extraMarkets = extraMarkets;
+        await loadSports(true);
+        notifyAdmin('Cuotas guardadas', targetItem.title);
+        if (root.isConnected) renderList();
       } catch (err) {
         alert(err.message || 'No se pudieron guardar las cuotas.');
       } finally {
-        btn.disabled = false;
+        if (btn.isConnected) btn.disabled = false;
       }
     };
   };
@@ -633,7 +676,8 @@ async function loadOddsAdmin(root) {
       <input id="oddsSearch" placeholder="Buscar equipo o competición…">
       <select id="oddsSourceFilter">
         <option value="">Todos</option>
-        <option value="feed">Partidos</option>
+        <option value="feed">Partidos (Feed)</option>
+        <option value="secondary">Otra fuente</option>
         <option value="manual">Propios</option>
       </select>
       <label style="display:inline-flex;align-items:center;gap:6px">
@@ -786,7 +830,7 @@ async function loadOwnFixtures(root) {
               <tr>
                 <td><b>${escape(r.home)} — ${escape(r.away)}</b><small>${escape(r.home_score ?? '—')} : ${escape(r.away_score ?? '—')}</small></td>
                 <td>${escape(r.competition)}</td>
-                <td>${escape(displayDate(new Date(r.kickoff)))}</td>
+                <td>${escape(displayDate(r.kickoff))}</td>
                 <td>${escape(label[r.status] || r.status)}</td>
                 <td>${escape([r.reference_home, r.reference_draw, r.reference_away].filter(v => v != null).join(' / ') || '—')}</td>
                 <td>
@@ -804,7 +848,8 @@ async function loadOwnFixtures(root) {
     const clearForm = () => {
       editingId = null;
       form.reset();
-      root.querySelector('#ownFormTitle').textContent = 'Nuevo encuentro propio';
+      const titleEl = root.querySelector('#ownFormTitle');
+      if (titleEl) titleEl.textContent = 'Nuevo encuentro propio';
     };
 
     root.querySelector('#resetOwnForm').onclick = clearForm;
@@ -842,6 +887,7 @@ async function loadOwnFixtures(root) {
 
     form.onsubmit = async e => {
       e.preventDefault();
+      const msgEl = root.querySelector('#ownFormMsg');
       const fd = new FormData(form);
       const numOrNull = v => {
         const s = String(v ?? '').trim();
@@ -850,12 +896,18 @@ async function loadOwnFixtures(root) {
         return Number.isFinite(n) ? n : NaN;
       };
 
+      const kickoffDate = new Date(String(fd.get('kickoff') || ''));
+      if (!Number.isFinite(+kickoffDate)) {
+        if (msgEl) msgEl.textContent = 'Ingresa una fecha y hora de inicio válida.';
+        return;
+      }
+
       const payload = {
         country_key: String(fd.get('country_key') || 'cl'),
         competition: String(fd.get('competition') || '').trim(),
         home: String(fd.get('home') || '').trim(),
         away: String(fd.get('away') || '').trim(),
-        kickoff: new Date(String(fd.get('kickoff') || '')).toISOString(),
+        kickoff: kickoffDate.toISOString(),
         status: String(fd.get('status') || 'scheduled'),
         reference_home: numOrNull(fd.get('reference_home')),
         reference_draw: numOrNull(fd.get('reference_draw')),
@@ -865,30 +917,66 @@ async function loadOwnFixtures(root) {
         away_score: numOrNull(fd.get('away_score'))
       };
 
+      if (!payload.home || !payload.away || payload.home.toLowerCase() === payload.away.toLowerCase()) {
+        if (msgEl) msgEl.textContent = 'Los equipos deben ser válidos y diferentes.';
+        return;
+      }
+
+      if ([
+        payload.reference_home,
+        payload.reference_draw,
+        payload.reference_away,
+        payload.max_stake_per_user_clp,
+        payload.home_score,
+        payload.away_score
+      ].some(v => Number.isNaN(v))) {
+        if (msgEl) msgEl.textContent = 'Revisa los valores numéricos ingresados.';
+        return;
+      }
+
+      if (payload.max_stake_per_user_clp !== null && payload.max_stake_per_user_clp < 500) {
+        if (msgEl) msgEl.textContent = 'El tope por cuenta debe ser al menos $500 CLP o dejarse vacío.';
+        return;
+      }
+
+      if ((payload.home_score === null) !== (payload.away_score === null)) {
+        if (msgEl) msgEl.textContent = 'Completa ambos marcadores (local y visita) o déjalos vacíos.';
+        return;
+      }
+
       const btn = form.querySelector('[type=submit]');
+      const currentEditingId = editingId;
       btn.disabled = true;
       try {
-        const q = editingId
-          ? client.from('atl_manual_fixtures').update(payload).eq('id', editingId).select('id')
+        const q = currentEditingId
+          ? client.from('atl_manual_fixtures').update(payload).eq('id', currentEditingId).select('id')
           : client.from('atl_manual_fixtures').insert(payload).select('id');
-        const { error: saveErr } = await q;
+        const { data: savedRows, error: saveErr } = await q;
         if (saveErr) throw saveErr;
-        if (payload.status === 'finished' && payload.home_score != null && payload.away_score != null && editingId) {
-          await client.rpc('atl_finish_fixture', {
-            p_fixture_id: String(editingId),
+
+        const savedId = currentEditingId || savedRows?.[0]?.id;
+        if (payload.status === 'finished' && payload.home_score != null && payload.away_score != null && savedId) {
+          const { error: finishErr } = await client.rpc('atl_finish_fixture', {
+            p_fixture_id: String(savedId),
             p_home_goals: payload.home_score,
             p_away_goals: payload.away_score,
             p_match_status: 'finished'
           });
+          if (finishErr) throw finishErr;
         }
+
         clearForm();
         await loadSports(true);
-        root.querySelector('#ownFormMsg').textContent = 'Encuentro guardado.';
         await renderPage();
+        if (root.isConnected && root.querySelector('#ownFormMsg')) {
+          root.querySelector('#ownFormMsg').textContent = 'Encuentro guardado.';
+        }
       } catch (err) {
-        root.querySelector('#ownFormMsg').textContent = err.message || 'No se pudo guardar.';
+        if (root.isConnected && root.querySelector('#ownFormMsg')) {
+          root.querySelector('#ownFormMsg').textContent = err.message || 'No se pudo guardar.';
+        }
       } finally {
-        btn.disabled = false;
+        if (btn.isConnected) btn.disabled = false;
       }
     };
   };
@@ -903,11 +991,8 @@ async function loadOwnFixtures(root) {
 async function fetchProfilesMap(userIds = []) {
   const uniqueIds = [...new Set((userIds || []).filter(Boolean).map(String))];
   const map = new Map();
-  let query = client.from('profiles').select('id,display_name,country,created_at').limit(200);
-  if (uniqueIds.length) {
-    query = client.from('profiles').select('id,display_name,country,created_at').in('id', uniqueIds);
-  }
-  const { data } = await query;
+  if (!uniqueIds.length) return map;
+  const { data } = await client.from('profiles').select('id,display_name,country,created_at').in('id', uniqueIds);
   for (const p of (data || [])) {
     map.set(String(p.id), p);
   }
@@ -999,8 +1084,8 @@ function resolveLegState(legItem, fallbackTicketStatus = '') {
   };
 
   if (map[code]) {
-    const [label, cls] = map[code];
-    return { label, cls };
+    const [text, cls] = map[code];
+    return { label: text, cls };
   }
 
   const fb = String(fallbackTicketStatus || '').toLowerCase();
@@ -1030,13 +1115,13 @@ function resolveTicketTotalOdd(rec) {
   ];
   for (const c of candidates) {
     const n = Number(c);
-    if (Number.isFinite(n) && n > 1) return n.toFixed(2);
+    if (Number.isFinite(n) && n >= 1) return n.toFixed(2);
   }
   const items = getTicketLegs(rec);
   const legOdds = items.map(it => Number(it?.odd ?? it?.price ?? it?.factor)).filter(n => Number.isFinite(n) && n > 0);
   if (legOdds.length) {
     const prod = legOdds.reduce((a, b) => a * b, 1);
-    if (prod > 1) return prod.toFixed(2);
+    if (prod >= 1) return prod.toFixed(2);
   }
   return '—';
 }
@@ -1057,7 +1142,7 @@ function renderTicketLegsList(rec, fallbackTicketStatus = '') {
     return `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);font-size:12.5px">
         <div>
-          <div style="font-weight:600">${escape(home)} vs ${escape(away)}${renderLegStateBadge(legState)}</div>
+          <div style="font-weight:600">${escape(home)} vs ${escape(away)}</div>
           <div style="color:#45cfc9;font-size:12px;margin-top:3px">${escape(pick)}${market ? ` · <span style="color:var(--muted)">${escape(market)}</span>` : ''}</div>
         </div>
         <div style="font-weight:700;white-space:nowrap">${escape(odd)}${renderLegStateBadge(legState)}</div>
@@ -1157,7 +1242,7 @@ function renderBonusTicketsExpandRow(rawTickets, detailId, ticketsById) {
   return `
     <tr id="${escape(detailId)}" hidden style="background:rgba(255,255,255,.02)">
       <td colspan="7">
-        <div style="padding:12px;border-left:3px solid #45cfc9;border-radius:8px;background:rgba(255,255,255,.02);display:grid;grid-template-columns:minmax(320px,460px) minmax(280px,1fr);gap:14px;align-items:start">
+        <div style="padding:12px;border-left:3px solid #45cfc9;border-radius:8px;background:rgba(255,255,255,.02);display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;align-items:start">
           <div>
             <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Tickets asociados al bono (${list.length})</div>
             <div style="max-height:260px;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:8px">
@@ -1260,6 +1345,9 @@ async function loadBonusesAdmin(root) {
       client.rpc('atl_admin_list_tickets')
     ]);
     if (bonusesRes.error) throw bonusesRes.error;
+    if (ticketsRes.error) {
+      console.warn('No se pudieron cargar tickets asociados a bonos:', ticketsRes.error);
+    }
     if (!root.isConnected) return;
 
     const rows = Array.isArray(bonusesRes.data) ? bonusesRes.data : [];
@@ -1270,6 +1358,7 @@ async function loadBonusesAdmin(root) {
     }
 
     const profilesMap = await fetchProfilesMap(rows.map(r => r.user_id));
+    if (!root.isConnected) return;
 
     const activeCount = rows.filter(r => r.bonus_status === 'active').length;
     const activeBalance = rows.filter(r => r.bonus_status === 'active').reduce((acc, r) => acc + (Number(r.bonus_balance_clp) || 0), 0);
@@ -1320,7 +1409,7 @@ async function loadBonusesAdmin(root) {
 
       const parsedByRow = new Map();
 
-      root.querySelector('#bonusCountMsg').textContent = `${filtered.length} bonos mostrados`;
+      root.querySelector('#bonusCountMsg').textContent = `${filtered.length} bonos mostrados${ticketsRes.error ? ' · detalle de tickets no disponible' : ''}`;
       root.querySelector('#bonusTbody').innerHTML = filtered.map((r, idx) => {
         const done = Number(r.rollover_completed_clp || 0);
         const target = Number(r.rollover_target_clp || 0);
@@ -1398,6 +1487,7 @@ async function loadDepositsAdmin(root) {
 
     const rows = Array.isArray(data) ? data : [];
     const profilesMap = await fetchProfilesMap(rows.map(r => r.user_id));
+    if (!root.isConnected) return;
 
     const approvedRows = rows.filter(r => ['approved', 'accredited'].includes(String(r.status || '').toLowerCase()));
     const totalApprovedClp = approvedRows.reduce((acc, r) => acc + (Number(r.amount_clp) || 0), 0);
@@ -1477,6 +1567,8 @@ async function loadTicketsAdmin(root) {
       client.rpc('atl_admin_list_deposits')
     ]);
     if (ticketsRes.error) throw ticketsRes.error;
+    if (bonusesRes.error) console.warn('No se pudieron cargar bonos para el inspector:', bonusesRes.error);
+    if (depositsRes.error) console.warn('No se pudieron cargar depósitos para el inspector:', depositsRes.error);
     if (!root.isConnected) return;
 
     const rows = Array.isArray(ticketsRes.data) ? ticketsRes.data : [];
@@ -1488,6 +1580,7 @@ async function loadTicketsAdmin(root) {
       ...allDeposits.map(r => r.user_id)
     ].filter(Boolean))];
     const profilesMap = await fetchProfilesMap(userIds);
+    if (!root.isConnected) return;
 
     const totalStake = rows.reduce((acc, r) => acc + (Number(r.stake_clp) || 0), 0);
     const totalPayout = rows.reduce((acc, r) => acc + (Number(r.payout_clp) || 0), 0);
@@ -1548,7 +1641,9 @@ async function loadTicketsAdmin(root) {
       </div>
     `;
 
+    let inspectorSeq = 0;
     const renderInspector = async uid => {
+      const seq = ++inspectorSeq;
       const box = root.querySelector('#userInspectorBox');
       if (!box) return;
       if (!uid) {
@@ -1557,6 +1652,7 @@ async function loadTicketsAdmin(root) {
       }
       box.innerHTML = `<section class="panel" style="margin:12px 0;border:1px solid rgba(82,215,209,.35)"><small>Cargando resumen de ${escape(userOptionLabel(uid))}…</small></section>`;
       const walletRes = await client.from('clp_wallets').select('balance_clp,updated_at').eq('user_id', uid).maybeSingle();
+      if (seq !== inspectorSeq || !box.isConnected) return;
       const uTickets = rows.filter(r => String(r.user_id) === String(uid));
       const uBonuses = allBonuses.filter(b => String(b.user_id) === String(uid));
       const uDeposits = allDeposits.filter(d => String(d.user_id) === String(uid));
@@ -1580,10 +1676,11 @@ async function loadTicketsAdmin(root) {
 
       const filtered = rows.filter(r => {
         const rec = r.record || {};
+        const stCode = String(r.outcome || r.status || '').toLowerCase();
         const itemsText = getTicketLegs(rec).map(it => `${it.home || ''} ${it.away || ''} ${it.pick || ''}`).join(' ').toLowerCase();
         const hay = `${r.id || ''} ${userSearchText(r.user_id, profilesMap, r.display_name)} ${itemsText} ${r.outcome || ''} ${r.status || ''}`;
         return (!uid || String(r.user_id) === uid) &&
-          (!st || String(r.status || '').toLowerCase() === st || String(r.outcome || '').toLowerCase() === st) &&
+          (!st || stCode === st) &&
           (!q || hay.includes(q));
       });
 
@@ -1690,7 +1787,7 @@ async function loadWithdrawals(root) {
             </div>
             <p style="margin:8px 0 4px"><b>Titular:</b> ${escape(r.holder_name)} · <b>RUT:</b> ${escape(r.rut)}</p>
             <p style="margin:0 0 4px"><b>Banco:</b> ${escape(r.bank)} · <b>Tipo:</b> ${escape(r.account_type)} · <b>Cuenta:</b> ${escape(r.account_number)}</p>
-            <small style="display:block;color:var(--muted)">Usuario: ${escape(r.user_id)} · ${escape(displayDate(new Date(r.created_at)))}</small>
+            <small style="display:block;color:var(--muted)">Usuario: ${escape(r.user_id)} · ${escape(displayDate(r.created_at))}</small>
             ${r.reject_reason ? `<p style="color:#ff9fae;margin-top:6px">Motivo: ${escape(r.reject_reason)}</p>` : ''}
             ${(r.status === 'pending' || r.status === 'approved') ? `
               <div style="margin-top:10px;display:grid;gap:8px">
@@ -1717,7 +1814,8 @@ async function loadWithdrawals(root) {
           reasonInput?.focus();
           return;
         }
-        btn.disabled = true;
+        const cardBtns = [...(btn.closest('article')?.querySelectorAll('[data-wd-action]') || [btn])];
+        cardBtns.forEach(b => { b.disabled = true; });
         try {
           const { error: rpcErr } = await client.rpc('atl_review_withdrawal', {
             p_request_id: id,
@@ -1728,7 +1826,7 @@ async function loadWithdrawals(root) {
           await loadWithdrawals(root);
         } catch (err) {
           alert(err.message || 'No se pudo actualizar la solicitud.');
-          btn.disabled = false;
+          cardBtns.forEach(b => { if (b.isConnected) b.disabled = false; });
         }
       };
     });
@@ -1736,6 +1834,7 @@ async function loadWithdrawals(root) {
     if (root.isConnected) root.textContent = e.message || 'No se pudieron cargar los retiros.';
   }
 }
+
 
 // ============================================================================
 // BLOQUE 6: EVENTOS GLOBALES DE UI E INICIALIZACIÓN
@@ -1761,8 +1860,15 @@ document.addEventListener('click', e => {
 });
 
 $('refresh').onclick = async () => {
-  await loadSports(true);
-  render();
+  const btn = $('refresh');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    await loadSports(true);
+    render();
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
 };
 
 window.addEventListener('hashchange', visit);

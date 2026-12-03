@@ -329,3 +329,163 @@ header{gap:14px}header>nav{min-width:0;gap:5px}header>nav button{white-space:now
     padding: 8px 10px;
   }
 }
+/* ===== Tickets V2 ===== */
+.prediction-ticket{
+  border:1px solid #33546a;
+  border-radius:18px;
+  overflow:hidden;
+  background:linear-gradient(180deg,#1b3044 0%, #16283a 100%);
+  box-shadow:0 10px 28px rgba(0,0,0,.28);
+}
+
+.prediction-ticket .ticketHead{
+  padding:14px 14px 12px;
+  background:linear-gradient(180deg,#21394d 0%, #1b3044 100%);
+  border-bottom:1px solid rgba(66,215,205,.25);
+}
+
+.prediction-ticket .ticket-meta b{
+  font-size:12px;
+  color:#dcebf5;
+}
+
+.prediction-ticket .ticketBody{
+  padding:14px;
+  min-height:120px;
+}
+
+.prediction-ticket .ticketBody > small{
+  display:block;
+  margin-bottom:10px;
+  color:#9fb6c8;
+  font-size:11px;
+}
+
+.prediction-ticket summary{
+  display:grid;
+  gap:8px;
+}
+
+.prediction-preview{
+  display:grid;
+  gap:9px;
+}
+
+.prediction-team{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  padding:4px 0;
+}
+
+.prediction-team img,
+.prediction-team-placeholder{
+  width:30px;
+  height:30px;
+  border-radius:50%;
+  background:rgba(255,255,255,.04);
+}
+
+.prediction-ticket-status,
+.prediction-state{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 10px;
+  border-radius:999px;
+  font-size:12px;
+  font-weight:700;
+  line-height:1;
+}
+
+.prediction-ticket-status.correct,
+.prediction-state.correct{
+  background:rgba(63, 202, 132, .16);
+  color:#7ef0ae;
+  border:1px solid rgba(63, 202, 132, .25);
+}
+
+.prediction-ticket-status.incorrect,
+.prediction-state.incorrect{
+  background:rgba(255, 95, 95, .14);
+  color:#ff9e9e;
+  border:1px solid rgba(255, 95, 95, .24);
+}
+
+.prediction-ticket-status.pending,
+.prediction-state.pending{
+  background:rgba(255, 191, 72, .14);
+  color:#ffd587;
+  border:1px solid rgba(255, 191, 72, .24);
+}
+
+.prediction-ticket-status.live,
+.prediction-state.live{
+  background:rgba(66, 215, 205, .14);
+  color:#74efe6;
+  border:1px solid rgba(66, 215, 205, .24);
+}
+
+.prediction-ticket .ticketselection{
+  padding:12px 0;
+  border-bottom:1px solid rgba(255,255,255,.06);
+  align-items:flex-start;
+}
+
+.prediction-ticket .ticketselection:last-child{
+  border-bottom:none;
+}
+
+.ticket-match-link{
+  display:grid;
+  gap:6px;
+  width:100%;
+  text-align:left;
+  background:transparent;
+  padding:0;
+}
+
+.ticket-match-link small{
+  color:#63e5dd;
+  font-size:11px;
+}
+
+.prediction-summary{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:12px;
+  padding:14px;
+  border-top:1px dashed rgba(255,255,255,.10);
+  background:rgba(8,16,26,.18);
+}
+
+.prediction-summary small{
+  color:#9fb5c7;
+  font-size:11px;
+}
+
+.prediction-summary b{
+  display:block;
+  margin-top:5px;
+  color:#f2fbff;
+  font-size:18px;
+  font-weight:800;
+}
+
+.prediction-actions{
+  display:flex;
+  gap:8px;
+  padding:0 14px 14px;
+  flex-wrap:wrap;
+}
+
+.prediction-actions button{
+  flex:1 1 auto;
+  min-height:42px;
+}
+
+@media (max-width: 640px){
+  .prediction-summary{
+    grid-template-columns:1fr;
+  }
+}
