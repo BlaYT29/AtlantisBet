@@ -1,7 +1,9 @@
+import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=840';
 // ============================================================================
 // BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-import { matches, leagues, name, label, loadSports, feedError } from '../../assets/js/data.js?v=810';
+import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=840';
+import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
 
 const $ = id => document.getElementById(id);
@@ -320,7 +322,7 @@ function initMatchesTab() {
         const isManual = targetMatch.source === 'manual' && targetMatch.rawManualId;
         const fixtureKey = isManual
           ? String(targetMatch.rawManualId)
-          : String(targetMatch.id || '').replace(/\D+/g, '');
+          : (targetMatch.source === 'api' && /^AF-[1-9]\d*$/.test(String(targetMatch.id || '')) ? exactFixtureId(String(targetMatch.id).slice(3)) : '');
 
         if (!fixtureKey) throw new Error('ID de partido inválido.');
 
@@ -369,7 +371,7 @@ function initMatchesTab() {
           <tbody>
             ${rows.map((m, idx) => `
               <tr>
-                <td data-label="Encuentro"><b>${escape(m.home)} — ${escape(m.away)}</b><small>${escape(m.id)}</small></td>
+                <td data-label="Encuentro"><b>${escape(displayTeam(m.home))} — ${escape(displayTeam(m.away))}</b><small>${escape(m.id)}</small></td>
                 <td data-label="Competición">${escape(m.competition || name(m.league))}</td>
                 <td data-label="Fecha y hora">${escape(displayDate(m.date))}</td>
                 <td data-label="Estado">${statusBadge(m.status)}</td>
@@ -432,9 +434,9 @@ async function loadOddsAdmin(root) {
     { data: manualRows, error: mErr },
     { data: feedRows, error: fErr }
   ] = await Promise.all([
-    client.from('atl_sports_odds').select('fixture_id,bookmaker_id,home,draw,away,extra_markets,fetched_at'),
+    client.from('atl_sports_odds').select('fixture_id::text,bookmaker_id,home,draw,away,extra_markets,fetched_at'),
     client.from('atl_manual_fixtures').select('id,competition,home,away,kickoff,status,archived,reference_home,reference_draw,reference_away').eq('archived', false),
-    client.from('atl_sports_feed').select('fixture_id').order('fixture_date', { ascending: false }).limit(1000)
+    client.from('atl_sports_feed').select('fixture_id::text,fixture_date,payload').order('fixture_date', { ascending: false }).limit(1000)
   ]);
 
   if (!root.isConnected) return;
@@ -443,17 +445,13 @@ async function loadOddsAdmin(root) {
     return;
   }
 
-  const validFeedIds = new Set(
-    (feedRows || [])
-      .map(r => String(r.fixture_id ?? '').trim())
-      .filter(id => /^\d+$/.test(id))
-  );
+  const feedIndex = indexFeed(feedRows);
+  const validFeedIds = new Set(feedIndex.byId.keys());
 
   const oddsByFixture = new Map();
   for (const r of (oddsRows || [])) {
-    const key = String(r.fixture_id ?? '').trim();
-    if (!/^\d+$/.test(key)) continue;
-    validFeedIds.add(key);
+    const key = exactFixtureId(r.fixture_id);
+    if (!key || !validFeedIds.has(key)) continue;
     const prev = oddsByFixture.get(key);
     const isAdminOverride = Number(r.bookmaker_id) === 999;
     if (!prev || isAdminOverride) {
@@ -474,8 +472,7 @@ async function loadOddsAdmin(root) {
     .filter(m => m.source !== 'manual')
     .map(m => {
       const rawStr = String(m.id || '').trim();
-      const digitsMatch = rawStr.match(/^(?:AF-)?(\d+)$/i) || rawStr.match(/(\d{1,20})/);
-      const digitsOnly = digitsMatch ? digitsMatch[1] : '';
+      const digitsOnly = resolveFeedLink(m, feedIndex);
       const isInFeed = Boolean(digitsOnly && validFeedIds.has(digitsOnly));
       const od = digitsOnly ? oddsByFixture.get(digitsOnly) : null;
       const ex = od?.extra_markets || {};
@@ -485,10 +482,11 @@ async function loadOddsAdmin(root) {
 
       return {
         source: isInFeed ? 'feed' : 'secondary',
-        canSaveOdds: isInFeed,
+        canSaveOdds: isInFeed && !started && !isFinished && ts > nowMs,
+        isInFeed,
         key: digitsOnly || rawStr,
-        title: `${m.home} — ${m.away}`,
-        league: m.competition || name(m.league),
+        title: `${displayTeam(m.home)} — ${displayTeam(m.away)}`,
+        league: displayCompetition(m.competition || name(m.league)),
         ts,
         dateText: ts > 0 ? displayDate(new Date(ts)) : '—',
         started,
@@ -508,7 +506,8 @@ async function loadOddsAdmin(root) {
     const manualOddsRow = oddsByFixture.get(String(mf.id ?? '').trim());
     return {
       source: 'manual',
-      canSaveOdds: true,
+      canSaveOdds: !started && !isFinished && ts > nowMs,
+      isInFeed: true,
       key: mf.id,
       title: `${mf.home} — ${mf.away}`,
       league: mf.competition || 'Propio',
@@ -524,7 +523,8 @@ async function loadOddsAdmin(root) {
     };
   });
 
-  const all = [...manualItems, ...feedItems].sort((a, b) => {
+  const uniqueFeedItems = [...new Map(feedItems.map(m => [m.source + ':' + m.key, m])).values()];
+  const all = [...manualItems, ...uniqueFeedItems].sort((a, b) => {
     if (a.isFinished !== b.isFinished) return a.isFinished ? 1 : -1;
     return (a.ts || Number.MAX_SAFE_INTEGER) - (b.ts || Number.MAX_SAFE_INTEGER);
   });
@@ -557,7 +557,7 @@ async function loadOddsAdmin(root) {
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
           <div>
             <h3 style="margin:0">Editar cuotas: ${escape(selectedItem.title)}</h3>
-            <small>${escape(selectedItem.league)} · ${escape(selectedItem.dateText)} · ${escape(selectedItem.statusText)}${!selectedItem.canSaveOdds ? ' · No figura en atl_sports_feed' : ''}</small>
+            <small>${escape(selectedItem.league)} · ${escape(selectedItem.dateText)} · ${escape(selectedItem.statusText)}${!selectedItem.isInFeed ? ' · Solo lectura: sin registro asociado en el feed' : !selectedItem.canSaveOdds ? ' · Edición cerrada' : ''}</small>
           </div>
           <button type="button" id="closeOddsEditor">Cerrar</button>
         </div>
@@ -595,7 +595,7 @@ async function loadOddsAdmin(root) {
         </div>
 
         <div class="tools" style="margin-top:14px">
-          <button type="button" id="saveAllOddsBtn">Guardar cuotas</button>
+          <button type="button" id="saveAllOddsBtn" ${selectedItem.canSaveOdds ? '' : 'disabled'}>Guardar cuotas</button>
         </div>
       </section>
     `;
@@ -606,8 +606,8 @@ async function loadOddsAdmin(root) {
     };
 
     host.querySelector('#saveAllOddsBtn').onclick = async () => {
-      if (!selectedItem.canSaveOdds) {
-        alert('Este encuentro no existe en atl_sports_feed. Para evitar crear registros falsos, agrégualo primero en atl_sports_feed o en Encuentros propios.');
+      if (!selectedItem.canSaveOdds || !selectedItem.ts || selectedItem.ts <= Date.now()) {
+        alert('Edición no disponible: el encuentro no está registrado en el feed o ya comenzó.');
         return;
       }
 
@@ -728,7 +728,7 @@ async function loadOddsAdmin(root) {
           <td><span class="tag ${it.started && !it.isFinished ? 'live' : (!it.isFinished ? 'pending' : '')}">${escape(it.statusText)}</span></td>
           <td><b>${escape(b1x2)}</b></td>
           <td>${extraCount ? `${extraCount} extra` : 'Solo 1X2'}</td>
-          <td><button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button></td>
+          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : `<small>${it.isInFeed ? 'Edición cerrada' : 'Sin registro en feed'}</small>`}</td>
         </tr>
       `;
     }).join('') || '<tr><td colspan="5">No hay encuentros para mostrar.</td></tr>';

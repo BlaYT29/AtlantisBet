@@ -1,7 +1,8 @@
+import { addImported, textKey } from './catalog-v39b.mjs?v=840';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
-import { combineSports, supplementaryScores, sportsDetail } from './catalog-sportscore.mjs?v=770';
+import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=770';
 import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
 import { visibleStatus } from './competition-menu.js?v=290';
@@ -32,7 +33,13 @@ export const safeLogo = s => {
     }
 };
 
-const countries = { Chile: 'cl', Argentina: 'ar', Brazil: 'br', Colombia: 'co', Peru: 'pe', Uruguay: 'uy' };
+const countries = { Chile: 'cl', Argentina: 'ar', Brazil: 'br', Colombia: 'co', Peru: 'pe', Uruguay: 'uy', Paraguay: 'py', Ecuador: 'ec', Bolivia: 'bo', Venezuela: 've' };
+// PostgreSQL bigint IDs must arrive as strings; never reconstruct a rounded JS number.
+export { exactFixtureId } from './catalog-identity.mjs?v=839';
+import { exactFixtureId, ssKey as ssFixtureId, sourceCountries, countryCode } from './catalog-identity.mjs?v=839';
+const leagueByTitle = {'argentine reserve league':'ar', 'peruvian liga 1':'pe', 'uruguay cup':'uy'};
+// Country override only for the two identified Colombian fixtures; never infer from 'Primera A' alone.
+const knownCountryBySportScoreId = new Map([['ss-8yomo4hykv0pq0j','co'],['ss-6ypq3nhk5wljmd7','co']]);
 const comps = { 13: 'lib', 11: 'sud', 2: 'ucl' };
 const statuses = { NS: 'scheduled', TBD: 'unknown', '1H': 'live', HT: 'live', '2H': 'live', ET: 'live', BT: 'live', P: 'live', LIVE: 'live', FT: 'finished', AET: 'finished', PEN: 'finished', AWD: 'finished', WO: 'finished', PST: 'postponed', SUSP: 'suspended', INT: 'suspended', CANC: 'cancelled', ABD: 'abandoned' };
 
@@ -83,15 +90,21 @@ export function buildManualExtraForecasts(extraMarkets) {
 }
 
 export function normalize(row) {
-    const x = row.payload || {}, f = x.fixture || {}, l = x.league || {}, g = x.goals || {}, europe = europeanCompetition(l.id), league = europe?.[0] || comps[l.id] || countries[l.country], date = new Date(row.fixture_date);
-    if (!Number.isSafeInteger(Number(row.fixture_id)) || Number(row.fixture_id) < 1 || !league || !Number.isFinite(+date) || !x.teams?.home?.name || !x.teams?.away?.name) return null;
+    const x = row.payload || {}, f = x.fixture || {}, l = x.league || {}, g = x.goals || {};
+    const europe = europeanCompetition(l.id), date = new Date(row.fixture_date);
+    const exactId = exactFixtureId(row.fixture_id), providerId = ssFixtureId(f.sportscore_id);
+    // Imported SportScore records can lack country metadata. Preserve the record without guessing an ambiguous country.
+    const league = europe?.[0] || comps[l.id] || (countries[l.country] || countryCode(l.country) || countryCode(x.country)) || (providerId ? (knownCountryBySportScoreId.get(providerId) || leagueByTitle[String(l.name||'').trim().toLowerCase()] || 'intl') : '');
+    if (!exactId || !league || !Number.isFinite(+date) || !x.teams?.home?.name || !x.teams?.away?.name) return null;
     return {
         source: 'api',
         calendarOnly: !!europe,
-        id: 'AF-' + row.fixture_id,
+        id: 'AF-' + exactId,
+        rawFixtureId: exactId,
+        sportScoreFixtureId: providerId,
         league,
         competition: europe?.[2] || String(l.name || name(league)),
-        competitionId: Number(l.id) || 0,
+        competitionId: Number(l.id) || ('feed-' + league + '-' + String(l.name || '')),
         competitionLogo: safeLogo(l.logo),
         homeId: x.teams.home.id,
         awayId: x.teams.away.id,
@@ -147,7 +160,7 @@ export let secondaryDateStatus = null;
 function mergeOddsRows(rows) {
     const byKey = new Map();
     for (const row of rows || []) {
-        const key = String(row.fixture_id ?? '').trim();
+        const key = exactFixtureId(row.fixture_id);
         if (!key) continue;
         const prev = byKey.get(key);
         if (!prev) {
@@ -186,111 +199,8 @@ function mergeOddsRows(rows) {
     return byKey;
 }
 
-function pairKey(a, b) {
-    const normTeam = s => String(s || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .split('/')[0]
-        .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g, ' ')
-        .replace(/[^a-z0-9]+/g, ' ')
-        .trim();
-    const x = normTeam(a);
-    const y = normTeam(b);
-    return [x, y].sort().join('__');
-}
-
-function attachOddsToSecondaryMatches(merged, api, mergedOddsById) {
-    const oddsByPair = new Map();
-    const oddsBySsId = new Map();
-
-    for (const qRow of mergedOddsById.values()) {
-        const qVals = [qRow.home, qRow.draw, qRow.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
-        if (qVals.filter(Boolean).length < 2) continue;
-        const ssKey = String(qRow?.extra_markets?.sportscore_id || qRow?.extra_markets?.ss_id || '').trim().toUpperCase();
-        if (ssKey) {
-            oddsBySsId.set(ssKey, {
-                quotes: qVals,
-                quoteAt: qRow.provider_updated_at,
-                bookmaker: qRow.bookmaker_name,
-                extraMarkets: qRow.extra_markets && Object.keys(qRow.extra_markets).length ? qRow.extra_markets : null
-            });
-        }
-    }
-
-    for (const m of api) {
-        const idKey = String(m.id || '').replace(/^AF-/, '').trim();
-        const q = mergedOddsById.get(idKey);
-        if (!q) continue;
-        const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
-        if (qVals.filter(Boolean).length < 2) continue;
-        const key = pairKey(m.home, m.away);
-        if (!key) continue;
-        const list = oddsByPair.get(key) || [];
-        list.push({
-            dateMs: +new Date(m.date),
-            quotes: qVals,
-            quoteAt: q.provider_updated_at,
-            bookmaker: q.bookmaker_name,
-            extraMarkets: q.extra_markets && Object.keys(q.extra_markets).length ? q.extra_markets : null
-        });
-        oddsByPair.set(key, list);
-    }
-
-    for (const m of merged) {
-        const hasValid = arr => Array.isArray(arr) && arr.some(v => Number.isFinite(Number(v)) && Number(v) > 1);
-        if (hasValid(m.quotes) || hasValid(m.manualQuotes)) continue;
-
-        const rawId = String(m.id || '').trim();
-        if (rawId.startsWith('AF-')) {
-            const directQ = mergedOddsById.get(rawId.slice(3).trim());
-            if (directQ) {
-                const qVals = [directQ.home, directQ.draw, directQ.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
-                if (qVals.filter(Boolean).length >= 2) {
-                    m.quotes = qVals;
-                    m.manualQuotes = qVals;
-                    m.quoteAt = directQ.provider_updated_at;
-                    m.bookmaker = directQ.bookmaker_name;
-                    if (directQ.extra_markets && Object.keys(directQ.extra_markets).length) {
-                        m.extraMarkets = directQ.extra_markets;
-                        m.manualExtraForecasts = buildManualExtraForecasts(directQ.extra_markets);
-                    }
-                    continue;
-                }
-            }
-        }
-
-        const idKey = rawId.toUpperCase();
-        const slugKey = String(m.ssSlug || '').trim().toUpperCase();
-        const bySs = oddsBySsId.get(idKey) || (slugKey ? oddsBySsId.get(slugKey) : null);
-        if (bySs) {
-            m.quotes = bySs.quotes;
-            m.manualQuotes = bySs.quotes;
-            m.quoteAt = bySs.quoteAt;
-            m.bookmaker = bySs.bookmaker;
-            if (bySs.extraMarkets) {
-                m.extraMarkets = bySs.extraMarkets;
-                m.manualExtraForecasts = buildManualExtraForecasts(bySs.extraMarkets);
-            }
-            continue;
-        }
-
-        const key = pairKey(m.home, m.away);
-        const candidates = oddsByPair.get(key) || [];
-        const mTime = +new Date(m.date);
-        const found = candidates.find(c => !Number.isFinite(mTime) || !Number.isFinite(c.dateMs) || Math.abs(mTime - c.dateMs) <= 12 * 3600 * 1000) || candidates[0];
-        if (found) {
-            m.quotes = found.quotes;
-            m.manualQuotes = found.quotes;
-            m.quoteAt = found.quoteAt;
-            m.bookmaker = found.bookmaker;
-            if (found.extraMarkets) {
-                m.extraMarkets = found.extraMarkets;
-                m.manualExtraForecasts = buildManualExtraForecasts(found.extraMarkets);
-            }
-        }
-    }
-}
+// Odds are attached only to their canonical stored feed ID in runLoadSports.
+// Stand-alone secondary fixtures do not inherit prices from similarly named teams.
 
 async function fetchInBatches(ids, fn, size = 100) {
     if (!ids.length) return [];
@@ -313,6 +223,7 @@ async function runLoadSports(force = false) {
             console.warn('SportScore no disponible:', error);
             return {rows: [], status: 'unavailable', dated: null};
         });
+        const importedPromise = Promise.resolve(client.from('atl_catalog_odds_events_v39').select('provider_id,country_key,competition,home_team,away_team,kickoff,imported_at,reference_home,reference_draw,reference_away,reference_at').gt('kickoff',new Date(nowMs).toISOString()).order('kickoff').limit(1000)).catch(error=>({data:[],error}));
         const result = [];
         const boundary = new Date(nowMs).toISOString();
         const ranges = [
@@ -324,7 +235,7 @@ async function runLoadSports(force = false) {
         const historical = (async () => {
             for (const [from, to, future] of ranges) {
                 for (let offset = 0; offset < 2000; offset += 500) {
-                    let q = client.from('atl_sports_feed').select('fixture_id,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
+                    let q = client.from('atl_sports_feed').select('fixture_id::text,fixture_date,payload,details,updated_at,details_at').gte('fixture_date', from);
                     q = future ? q.lte('fixture_date', to) : q.lt('fixture_date', to);
                     const {data, error} = await q.order('fixture_date', {ascending: future}).order('fixture_id').range(offset, offset + 499).abortSignal(controller.signal);
                     if (error) throw error;
@@ -359,7 +270,7 @@ async function runLoadSports(force = false) {
             secondary
         ] = await Promise.all([
             fetchInBatches(oddsIds, ids =>
-                client.from('atl_sports_odds').select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', ids)
+                client.from('atl_sports_odds').select('fixture_id::text,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at').in('fixture_id', ids)
             ),
             client
                 .from('atl_manual_fixtures')
@@ -368,20 +279,29 @@ async function runLoadSports(force = false) {
                 .then(r => r, e => ({ data: [], error: e })),
             client
                 .from('atl_sports_odds')
-                .select('fixture_id,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
+                .select('fixture_id::text,bookmaker_id,bookmaker_name,home,draw,away,extra_markets,provider_updated_at')
                 .eq('bookmaker_id', 999)
                 .then(r => r, e => ({ data: [], error: e })),
             fetchInBatches(oddsIds, ids =>
-                client.from('atl_forecast_fallback').select('fixture_id,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids)
+                client.from('atl_forecast_fallback').select('fixture_id::text,source,kickoff,provider_at,expires_at,home,draw,away').in('fixture_id', ids)
             ),
             fetchInBatches(activeIds, ids =>
-                client.from('atl_sports_markets').select('fixture_id,bookmakers,provider_updated_at').in('fixture_id', ids)
+                client.from('atl_sports_markets').select('fixture_id::text,bookmakers,provider_updated_at').in('fixture_id', ids)
             ),
             fetchInBatches(oddsIds, ids =>
-                client.from('atl_forecast_extra').select('fixture_id,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids)
+                client.from('atl_forecast_extra').select('fixture_id::text,source,kickoff,market_key,provider_at,expires_at,factor').in('fixture_id', ids)
             ),
             secondaryPromise
         ]);
+
+        const providerCountries = sourceCountries(secondary.rows);
+        for (const m of api) {
+            const code = providerCountries.get(m.sportScoreFixtureId);
+            if (m.league === 'intl' && code && leagues.some(x => x[0] === code)) {
+                m.league = code;
+                m.competitionId = 'feed-' + code + '-' + m.competition;
+            }
+        }
 
         const allOddsRows = [];
         for (const q of oddsResponses) {
@@ -405,16 +325,9 @@ async function runLoadSports(force = false) {
         const manualById = new Map(manualRows.map(m => [m.id, m]));
         const mergedOddsById = mergeOddsRows(allOddsRows);
 
-        const oddsBySsId = new Map();
-        for (const qRow of mergedOddsById.values()) {
-            const ssKey = String(qRow?.extra_markets?.sportscore_id || qRow?.extra_markets?.ss_id || '').trim().toUpperCase();
-            if (ssKey) oddsBySsId.set(ssKey, qRow);
-        }
-
         for (const m of api) {
-            const rawFixtureId = String(m.id || '').slice(3).trim();
-            const ssKey = String(m.ssSlug || '').trim().toUpperCase();
-            const q = mergedOddsById.get(rawFixtureId) || (ssKey ? oddsBySsId.get(ssKey) : null);
+            const rawFixtureId = exactFixtureId(m.rawFixtureId);
+            const q = mergedOddsById.get(rawFixtureId);
             if (q) {
                 const qVals = [q.home, q.draw, q.away].map(v => (v != null && Number.isFinite(Number(v)) && Number(v) > 1 ? Number(v) : null));
                 if (qVals.filter(Boolean).length >= 2) {
@@ -488,8 +401,21 @@ async function runLoadSports(force = false) {
 
         secondaryStatus = secondary.status;
         secondaryDateStatus = secondary.dated;
-        const merged = combineSports(api, secondary.rows);
-        attachOddsToSecondaryMatches(merged, api, mergedOddsById);
+        const knownSecondaryIds = new Set(api.map(m => m.sportScoreFixtureId).filter(Boolean));
+        let merged = combineSports(api, secondary.rows).filter(m =>
+            m.source !== 'sportscore' || !knownSecondaryIds.has(ssFixtureId(m.id))
+        );
+        const secondaryByAlias = new Map();
+        for(const raw of secondary.rows||[]){const ss=normalizeScore(raw,nowMs,true);if(!ss)continue;const k=ssFixtureId(ss.id);if(!k)continue;const list=secondaryByAlias.get(k)||[];list.push(ss);secondaryByAlias.set(k,list);}
+        for(const m of merged){
+            if(!m.sportScoreFixtureId)continue;
+            const candidates=secondaryByAlias.get(m.sportScoreFixtureId)||[];
+            if(candidates.length!==1||+candidates[0].date!==+m.date)continue;
+            const ss=candidates[0];
+            if(textKey(ss.home)!==textKey(m.home)||textKey(ss.away)!==textKey(m.away))continue;
+            m.homeLogo ||= safeLogo(ss.homeLogo); m.awayLogo ||= safeLogo(ss.awayLogo);
+            m.ssSlug ||= ss.ssSlug;
+        }
         const existingIds = new Set(merged.map(x => x.id));
         for (const m of manualRows) {
             const matchExisting = merged.find(x => x.id === m.id || manualById.get(x.id)?.id === m.id);
@@ -506,6 +432,8 @@ async function runLoadSports(force = false) {
                 m.updated = secondary.at ? new Date(secondary.at).toISOString() : null;
             }
         }
+        const imported = await importedPromise;
+        if(!imported?.error) merged = addImported(merged, imported?.data || [], nowMs);
         for (const m of merged) m.status = visibleStatus(m);
         merged.sort((a, b) => a.date - b.date);
         matches.splice(0, matches.length, ...merged);

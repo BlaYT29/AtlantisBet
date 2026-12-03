@@ -1,3 +1,5 @@
+import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=840';
+import { matchSourceLabel, uniqueCatalog, referenceValues } from './catalog-v39b.mjs?v=840';
 // --- [BLOQUE 1: IMPORTS Y ESTADO GLOBAL DE LA APP] ---
 import {viewStatus,viewScore} from './live-score.mjs?v=780';
 import {catalogQuote} from './catalog-references.mjs?v=800';
@@ -9,7 +11,7 @@ import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculati
 import {forecastFor,validForecastKey,combinedExtra} from './forecast-markets.mjs?v=810';
 import {client} from './supabase-client.js?v=180';
 import {mountCaptcha, clearCaptcha, resetCaptcha} from './captcha.js';
-import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=830';
+import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=840';
 import {groupCompetitions,competitionGroupId,preMatchOpen,visibleStatus} from './competition-menu.js?v=750';
 
 const MIN_STAKE_CLP=500;
@@ -32,30 +34,42 @@ let menuSignature='';
 const collapsedSections=new Set();
 let collapseAllDefault=false;
 function sectionKey(key,comp){return encodeURIComponent(JSON.stringify([key,comp]));}
-const cleanTeamName=v=>String(v??'').replace(/\s+-\s+[A-Z]{2,3}$/,'').trim();
+const cleanTeamName=displayTeam;
 const LEAGUE_NAME_MAP={
   'argentine reserve league':'Reserva de Argentina',
+  'argentine reserva':'Reserva de Argentina',
+  'argentine youth league':'Liga Juvenil de Argentina',
+  'argentine juvenil liga':'Liga Juvenil de Argentina',
+  'argentina youth league':'Liga Juvenil de Argentina',
   'argentina reserve league':'Reserva de Argentina',
   'bra rjw':'Carioca Femenino',
   'brazilian league':'Brasileirão Serie A',
   'brazil serie a':'Brasileirão Serie A',
-  'serie a':'Brasileirão Serie A',
   'colombia primera a':'Primera A · Colombia',
   'copa uruguay':'Copa Uruguay',
+  'uruguay cup':'Copa Uruguay',
+  'peruvian liga 1':'Liga 1',
   'copa fares lopes':'Copa Fares Lopes',
   'paulista - sub-20':'Paulista Sub-20',
   'kings copa':'Kings Copa'
 };
 function cleanLeagueName(rawName,fallbackId=''){
-  const baseStr=String(rawName||name(fallbackId)||'').trim();
+  const baseStr=displayCompetition(rawName||name(fallbackId)||'').trim();
   if(!baseStr)return '';
   const key=baseStr.toLowerCase().replace(/\s+/g,' ');
+  if(key==='serie a'&&fallbackId==='br')return 'Brasileirão Serie A';
   if(LEAGUE_NAME_MAP[key])return LEAGUE_NAME_MAP[key];
+  if(key.includes('premier league'))return baseStr.replace(/Premier League/gi,'Premier League');
   return baseStr
     .replace(/\bReserve League\b/gi,'Reserva')
     .replace(/\bReserves League\b/gi,'Reserva')
     .replace(/\bLeague\b/gi,'Liga')
-    .replace(/\bWomen\b/gi,'Femenino')
+    .replace(/\bWomen(?:'s)?\b/gi,'Femenino')
+    .replace(/\bReserves?\b/gi,'Reserva')
+    .replace(/\bYouth\b/gi,'Juvenil')
+    .replace(/\bCup\b/gi,'Copa')
+    .replace(/\bChampionship\b/gi,'Campeonato')
+    .replace(/\bFriendly\b/gi,'Amistoso')
     .replace(/\s+-\s+/g,' · ')
     .trim();
 }
@@ -67,6 +81,8 @@ const roundOdd=v=>{
   return typeof n==='number'&&Number.isFinite(n)&&n>1?Math.round(n*100)/100:0;
 };
 function extraMarketOptions(m){
+  if(m?.informationalOnly)return [];
+  if(!m||m.source==='sportscore')return [];
   const fromManual=Array.isArray(m?.manualExtraForecasts)?m.manualExtraForecasts:[];
   const fromFeed=Array.isArray(combinedExtra(m))?combinedExtra(m):[];
   const byKey=new Map();
@@ -79,7 +95,7 @@ function extraMarketOptions(m){
   return [...byKey.values()];
 }
 function lookupForecast(m,key){
-  if(!m||typeof key!=='string')return null;
+  if(!m||m.informationalOnly||typeof key!=='string')return null;
   const custom=extraMarketOptions(m).find(x=>String(x.key)===key);
   if(custom)return custom;
   return forecastFor(m,key)||null;
@@ -91,7 +107,8 @@ function isValidChoiceKey(m,key){
   return validForecastKey(key);
 }
 function matchQuotes(m,now=Date.now()){
-  if(!m)return null;
+  if(m?.informationalOnly)return null;
+  if(!m||m.source==='sportscore')return null;
   if(preMatchOpen(m,now)){
     const apiQ=catalogQuote(m,now);
     if(apiQ&&Array.isArray(apiQ.values)&&apiQ.values.some(x=>roundOdd(x)>1)){
@@ -110,7 +127,7 @@ function matchQuotes(m,now=Date.now()){
 }
 const oddFor=(id,i)=>{
   const m=matches.find(x=>x.id===id);
-  if(!m||!preMatchOpen(m))return 0;
+  if(!m||m.source==='sportscore'||!preMatchOpen(m))return 0;
   if(typeof i==='number'){
     const q=matchQuotes(m);
     const v=q?.[i];
@@ -121,9 +138,13 @@ const oddFor=(id,i)=>{
 function renderLeagueMenu(rows,k){const groups=groupCompetitions(rows,leagues);const signature=JSON.stringify([groups,k,rows.length]);if(signature===menuSignature)return;menuSignature=signature;$('leagues').innerHTML='<button class="all-leagues" data-route="deportes"><span>Todas las competiciones</span><small>'+rows.length+'</small></button>'+groups.map(g=>`<button class="league-parent ${g.key===k?'active':''}" data-league-pick="${g.key}" data-league-id=""><img src="${img(g.key)}" alt=""><span>${escapeHTML(cleanLeagueName(g.title,g.key))}</span><small>${g.items.reduce((n,x)=>n+x.count,0)}</small></button>`).join('');}
 function renderFilters(v){const ranges=v==='en-vivo'?[]:v==='resultados'?[[0,'Todos'],[24,'Últimas 24 h'],[168,'Últimos 7 días'],[336,'Últimos 14 días']]:[[0,'Todos'],[1,'1 h'],[3,'3 h'],[6,'6 h'],[24,'24 h'],[72,'3 días'],[96,'4 días']];$('filters').hidden=!ranges.length;$('filters').innerHTML=ranges.map(([h,n])=>`<button data-hours="${h}">${n}</button>`).join('');}
 function choiceButtons(m,detailView=false){
+  const ref=referenceValues(m);
+  const referenceHTML=()=>`<div class="reference-factors"><small>Cuotas de referencia · The Odds API</small><div class="provider-choices">${ref.map((v,i)=>`<button type="button" disabled aria-label="${pickSide(i)}: ${v.toFixed(2)} (informativo)"><small>${pickSide(i)}</small><b>${v.toFixed(2)}</b></button>`).join('')}</div><small>Mercado no habilitado</small></div>`;
+  if(m?.informationalOnly)return ref?referenceHTML():'<div class="reference-factors"><small>Calendario · cuotas no disponibles</small></div>';
   if(!preMatchOpen(m))return '';
   const values=matchQuotes(m);
   if(!values){
+    if(ref)return referenceHTML();
     return extraMarketOptions(m).length?(detailView?'':`<div class="reference-factors"><button data-match="${m.id}">Ver mercados</button></div>`):'<div class="reference-factors"><small>Cuotas no disponibles</small></div>';
   }
   const choices=values.map((r,i)=>r>1?`<button data-choice="${m.id}:${i}" class="${selections.get(m.id)===i?'active':''}" aria-pressed="${selections.get(m.id)===i}"><small>${pickSide(i)}</small><b>${r.toFixed(2)}</b></button>`:'').filter(Boolean).join('');
@@ -572,40 +593,8 @@ function updateSlip(){ if(feedLoaded)pruneSelections(); updateMini(); $('sideSli
 function updateOpenMatchSelections(){if(!$('matchModal').open)return;const body=$('matchBody');for(const b of body.querySelectorAll('[data-choice]')){const [id,raw]=b.dataset.choice.split(':');const key=/^[012]$/.test(raw)?Number(raw):raw;const active=selections.get(id)===key;b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active));}const right=body.querySelector('.detailright');if(right)right.innerHTML='<h3>Mi talón</h3>'+slip();updateMatchDock();}
 function refreshSlips(){updateSlip();if($('generalModal').open&&$('generalBody').querySelector('.slipmodes'))general('<h2>Mi talón</h2>'+slip());updateOpenMatchSelections()}
 
-function normalizeTeamMatchKey(name){
-  return String(name||'')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g,'')
-    .toLowerCase()
-    .split('/')[0]
-    .replace(/\b(fc|cf|cd|ca|sc|ac|se|cr|ec|es|saf|sad|u20|u19|u21|u23|sub20|sub19|youth|reserve|reserves|jong|b|ii|women|fem|w|ce)\b/g,' ')
-    .replace(/[^a-z0-9]+/g,' ')
-    .trim();
-}
-
 function deduplicateMatches(list){
-  const hasOddArr=arr=>Array.isArray(arr)&&arr.some(x=>roundOdd(x)>1);
-  const rank=m=>{
-    const hasOdds=(hasOddArr(m.quotes)||hasOddArr(m.manualQuotes)||catalogQuoteAvailable(m))?2:0;
-    const isAF=(String(m.id||'').startsWith('AF-')||m.source==='api-football')?1:0;
-    return hasOdds+isAF;
-  };
-  const sorted=[...list].sort((a,b)=>rank(b)-rank(a));
-  const kept=[];
-  for(const m of sorted){
-    const hA=normalizeTeamMatchKey(cleanTeamName(m.home));
-    const aA=normalizeTeamMatchKey(cleanTeamName(m.away));
-    const tA=+new Date(m.date);
-    const isDup=kept.some(k=>{
-      const hB=normalizeTeamMatchKey(cleanTeamName(k.home));
-      const aB=normalizeTeamMatchKey(cleanTeamName(k.away));
-      const samePair=(hA===hB&&aA===aB)||(hA===aB&&aA===hB);
-      const closeTime=Number.isFinite(tA)&&Number.isFinite(+new Date(k.date))?Math.abs(tA-+new Date(k.date))<=3*3600*1000:true;
-      return samePair&&closeTime;
-    });
-    if(!isDup)kept.push(m);
-  }
-  return kept;
+  return uniqueCatalog(list,m=>m.informationalOnly?0:(catalogQuoteAvailable(m)||matchQuotes(m)?.some(v=>v>1))?3:2);
 }
 
 const PROMO_SLIDES = [
@@ -708,9 +697,9 @@ function render(){
 }
 
 function sync(){let [route,id]=path().split('?matchId=');if(base!==route){resetSearch();if(base.split('/')[0]!==route.split('/')[0])hours=route.split('/')[0]==='resultados'?24:0;competitionFilter=''}base=route;if(route.split('/')[2])expandedGroups.add(route.split('/')[2]);try{competitionFilter=route.split('/')[3]?decodeURIComponent(route.split('/')[3]):''}catch{competitionFilter=''};render();if(id){let m=matches.find(x=>x.id===id);if(m)detail(m)}else if($('matchModal').open)$('matchModal').close()}
-function relatedMatches(m){const c=x=>String(x.competitionId||x.competition);const history=['finished','cancelled','abandoned','postponed','suspended'];return matches.filter(x=>x.id===m.id||(x.league===m.league&&(history.includes(m.status)?history.includes(x.status):!history.includes(x.status)&&(+x.date>=Date.now()||x.status==='live')))).sort((a,b)=>(c(a)===c(m)?0:1)-(c(b)===c(m)?0:1)||+a.date-+b.date);}
+function relatedMatches(m){const c=x=>String(x.competitionId||x.competition);const history=['finished','cancelled','abandoned','postponed','suspended'];return uniqueCatalog(matches.filter(x=>x.id===m.id||(x.league===m.league&&(history.includes(m.status)?history.includes(x.status):!history.includes(x.status)&&(+x.date>=Date.now()||x.status==='live')))),x=>x.id===m.id?10:x.informationalOnly?0:(catalogQuoteAvailable(x)||matchQuotes(x)?.some(v=>v>1))?3:2).sort((a,b)=>(c(a)===c(m)?0:1)-(c(b)===c(m)?0:1)||+a.date-+b.date);}
 function relatedHTML(m){const groups=new Map();for(const x of relatedMatches(m)){const k=cleanLeagueName(x.competition,x.league);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(x);}return [...groups].map(([k,items])=>`<div class="related-group"><h4>${escapeHTML(k)}</h4><div class="related-group-items">${items.map(x=>`<button data-match="${x.id}" class="${x.id===m.id?'active':''}">${escapeHTML(cleanTeamName(x.home))}<br>${escapeHTML(cleanTeamName(x.away))}<small>${fmt(x.date)}</small></button>`).join('')}</div></div>`).join('');}
-function detail(m){$('matchBody').innerHTML=`<div class="matchcols"><section class="related"><h3>${escapeHTML(cleanLeagueName(name(m.league),m.league))}</h3>${relatedHTML(m)}</section><section class="detail"><div class="detailhero"><button class="detail-favorite" data-fav="${m.id}" aria-label="${fav.has(m.id)?'Quitar favorito':'Guardar favorito'}" aria-pressed="${fav.has(m.id)}">${fav.has(m.id)?'★':'☆'}</button><span><img src="${img(m.league)}" alt=""> ${escapeHTML(cleanLeagueName(m.competition,m.league))} · ${fmt(m.date)}</span><div class="match-clock">${escapeHTML(m.secondaryFinal?'Final informado':viewStatus(m)==='unknown'?'Por confirmar':m.statusCode==='HT'?'Entretiempo':label[viewStatus(m)])}${m.elapsed!=null&&viewStatus(m)==='live'?' · '+escapeHTML(m.elapsed)+'′':''}</div><div class="score"><b>${m.homeLogo?`<img class="hero-team-logo" src="${escapeHTML(m.homeLogo)}" alt="">`:''}${escapeHTML(cleanTeamName(m.home))}</b><strong>${viewScore(m)}</strong><b>${m.awayLogo?`<img class="hero-team-logo" src="${escapeHTML(m.awayLogo)}" alt="">`:''}${escapeHTML(cleanTeamName(m.away))}</b></div><div class="score-footer"><div class="score-freshness"><span class="score-source-dot" aria-hidden="true"></span><span>${m.source==='manual'?'Registro manual':(m.status==='live'&&(!m.updated||Date.now()-Date.parse(m.updated)>15*60000)?'En espera de actualización':(m.source==='sportscore'||m.secondaryLive?'Datos de SportScore':'Datos de API-Football'))}<small>${m.updated&&Number.isFinite(Date.parse(m.updated))?(m.source==='sportscore'||m.secondaryLive?'Consultado ':'Actualizado ')+escapeHTML(new Date(m.updated).toLocaleString('es-CL',{timeZone:'America/Santiago',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))+' · Chile':'Hora no disponible'}</small></span></div><button class="share-match" data-share-match="${m.id}" aria-label="Compartir encuentro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7"/></svg><span>Compartir</span></button></div></div><div class="relatedcards">${relatedHTML(m)}</div>${preMatchOpen(m)?choiceButtons(m,true)+'<p class="reference-disclosure">Saldo expresado en CLP.</p>':'<div class="market-closed-note">Mercados prepartido cerrados</div>'}<section class="sport-card" aria-label="Información deportiva"><div id="tabContent" class="empty sport-compact" aria-live="polite">${detailContent(m)}</div><div class="sport-nav"><button data-sport-step="-1" aria-label="Vista anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><div class="detailtabs">${['Resumen','Estadísticas','Alineaciones','Eventos'].map((t,i)=>`<button data-tab="${t}" aria-pressed="${i===0}" class="${i===0?'active':''}">${t==='Resumen'?'Cancha':t}</button>`).join('')}</div><button data-sport-step="1" aria-label="Vista siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div></section>${preMatchOpen(m)?extraChoices(m):''}</section><section class="related detailright"><h3>Mi talón</h3>${slip()}</section></div>`;if(!$('matchModal').open)$('matchModal').showModal();updateMatchDock();void updateSecondaryDetail(m)}
+function detail(m){$('matchBody').innerHTML=`<div class="matchcols"><section class="related"><h3>${escapeHTML(cleanLeagueName(name(m.league),m.league))}</h3>${relatedHTML(m)}</section><section class="detail"><div class="detailhero"><button class="detail-favorite" data-fav="${m.id}" aria-label="${fav.has(m.id)?'Quitar favorito':'Guardar favorito'}" aria-pressed="${fav.has(m.id)}">${fav.has(m.id)?'★':'☆'}</button><span><img src="${img(m.league)}" alt=""> ${escapeHTML(cleanLeagueName(m.competition,m.league))} · ${fmt(m.date)}</span><div class="match-clock">${escapeHTML(m.secondaryFinal?'Final informado':viewStatus(m)==='unknown'?'Por confirmar':m.statusCode==='HT'?'Entretiempo':label[viewStatus(m)])}${m.elapsed!=null&&viewStatus(m)==='live'?' · '+escapeHTML(m.elapsed)+'′':''}</div><div class="score"><b>${m.homeLogo?`<img class="hero-team-logo" src="${escapeHTML(m.homeLogo)}" alt="">`:''}${escapeHTML(cleanTeamName(m.home))}</b><strong>${viewScore(m)}</strong><b>${m.awayLogo?`<img class="hero-team-logo" src="${escapeHTML(m.awayLogo)}" alt="">`:''}${escapeHTML(cleanTeamName(m.away))}</b></div><div class="score-footer"><div class="score-freshness"><span class="score-source-dot" aria-hidden="true"></span><span>${m.status==='live'&&(!m.updated||Date.now()-Date.parse(m.updated)>15*60000)?'En espera de actualización':matchSourceLabel(m)}<small>${m.updated&&Number.isFinite(Date.parse(m.updated))?(m.source==='sportscore'||m.secondaryLive?'Consultado ':'Actualizado ')+escapeHTML(new Date(m.updated).toLocaleString('es-CL',{timeZone:'America/Santiago',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}))+' · Chile':'Hora no disponible'}</small></span></div><button class="share-match" data-share-match="${m.id}" aria-label="Compartir encuentro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M5 13v7h14v-7"/></svg><span>Compartir</span></button></div></div><div class="relatedcards">${relatedHTML(m)}</div>${preMatchOpen(m)?choiceButtons(m,true)+'<p class="reference-disclosure">Saldo expresado en CLP.</p>':'<div class="market-closed-note">Mercados prepartido cerrados</div>'}<section class="sport-card" aria-label="Información deportiva"><div id="tabContent" class="empty sport-compact" aria-live="polite">${detailContent(m)}</div><div class="sport-nav"><button data-sport-step="-1" aria-label="Vista anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><div class="detailtabs">${['Resumen','Estadísticas','Alineaciones','Eventos'].map((t,i)=>`<button data-tab="${t}" aria-pressed="${i===0}" class="${i===0?'active':''}">${t==='Resumen'?'Cancha':t}</button>`).join('')}</div><button data-sport-step="1" aria-label="Vista siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div></section>${preMatchOpen(m)?extraChoices(m):''}</section><section class="related detailright"><h3>Mi talón</h3>${slip()}</section></div>`;if(!$('matchModal').open)$('matchModal').showModal();updateMatchDock();void updateSecondaryDetail(m)}
 async function updateSecondaryDetail(m){if(!m.ssSlug)return;try{if(!await enrichSports(m))return;if(!$('matchModal').open||path().split('?matchId=')[1]!==m.id)return;const tab=$('matchBody').querySelector('[data-tab].active')?.dataset.tab||'Resumen';const node=$('tabContent');if(node)node.innerHTML=detailContent(m,tab);const hero=$('matchBody').querySelector('.detailhero');if(hero&&m.secondaryFinal){hero.querySelector('.score>strong').textContent=m.secondaryFinal.score;hero.querySelector('.match-clock').textContent='Final informado · SportScore';}else if(hero&&m.secondaryLive){hero.querySelector('.score>strong').textContent=m.score;hero.querySelector('.match-clock').textContent=label[m.status]+(m.elapsed!=null?' · '+m.elapsed+'′':'');const fresh=hero.querySelector('.score-freshness>span:last-child');if(fresh){fresh.replaceChildren(document.createTextNode('Datos de SportScore'));const small=document.createElement('small');small.textContent='Consultado '+new Date(m.updated).toLocaleString('es-CL',{timeZone:'America/Santiago',hour:'2-digit',minute:'2-digit'})+' · Chile';fresh.append(small);}}}catch{}}
 function general(body){clearCaptcha();$('generalModal').classList.remove('accountdrawer','accountwide');$('generalBody').classList.remove('prediction-confirm-body');$('generalBody').innerHTML=body;if(!$('generalModal').open)$('generalModal').showModal()}
 // --- [FIN BLOQUE 3: TALÓN, BORRADORES, MÍNIMO 500 CLP, TOPE 15, BONO Y GUARDADO] ---
