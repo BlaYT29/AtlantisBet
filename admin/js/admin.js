@@ -2,7 +2,7 @@ import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v
 // ============================================================================
 // BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=840';
+import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=841';
 import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
 
@@ -337,7 +337,7 @@ function initMatchesTab() {
 
         if (nextSt === 'finished') {
           const { error: finishErr } = await client.rpc('atl_finish_fixture', {
-            p_fixture_id: fixtureKey,
+            p_fixture_id: targetMatch.oddsApiId ? targetMatch.id : fixtureKey,
             p_home_goals: hg,
             p_away_goals: ag,
             p_match_status: 'finished'

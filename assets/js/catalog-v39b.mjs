@@ -46,4 +46,12 @@ export function referenceValues(m,now=Date.now()){
  const q=m?.referenceOdds;
  return q&&Date.parse(q.expiresAt)>now&&+new Date(m.date)>now&&m.status==='scheduled'?q.values:null;
 }
-export function matchSourceLabel(m){if(m?.source==='manual')return 'Registro manual';if(m?.source==='odds-catalog')return 'Calendario de The Odds API';if(m?.source==='sportscore'||m?.secondaryLive||m?.secondaryFinal)return 'Datos de SportScore';if(m?.sportScoreFixtureId)return 'SportScore · registro vinculado';return 'Datos de API-Football';}
+export function matchSourceLabel(m){if(m?.source==='manual')return 'Registro manual';if(m?.oddsApiId)return 'The Odds API · registro vinculado';if(m?.source==='odds-catalog')return 'Calendario de The Odds API';if(m?.source==='sportscore'||m?.secondaryLive||m?.secondaryFinal)return 'Datos de SportScore';if(m?.sportScoreFixtureId)return 'SportScore · registro vinculado';return 'Datos de API-Football';}
+
+// Only a current server-approved quote can be used by the 1X2 selector.
+export function serverValues(m,now=Date.now()){
+ const q=m?.serverQuoteV41;
+ if(!m||m.informationalOnly||m.status!=='scheduled'||!q||q.fixture_key!==m.id||Date.parse(q.kickoff)!==+new Date(m.date)||+new Date(m.date)<=now||!(Date.parse(q.expires_at)>now))return null;
+ const v=[q.home_odd,q.draw_odd,q.away_odd].map(Number);
+ return v.every(x=>Number.isFinite(x)&&x>1&&x<=10000)?v:null;
+}

@@ -1,4 +1,4 @@
-import { addImported, textKey } from './catalog-v39b.mjs?v=840';
+import { addImported, textKey } from './catalog-v39b.mjs?v=841';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
@@ -98,7 +98,8 @@ export function normalize(row) {
     if (!exactId || !league || !Number.isFinite(+date) || !x.teams?.home?.name || !x.teams?.away?.name) return null;
     return {
         source: 'api',
-        calendarOnly: !!europe,
+        calendarOnly: !!europe && !f.odds_api_id,
+        oddsApiId: typeof f.odds_api_id==='string' ? f.odds_api_id : null,
         id: 'AF-' + exactId,
         rawFixtureId: exactId,
         sportScoreFixtureId: providerId,
@@ -223,6 +224,8 @@ async function runLoadSports(force = false) {
             console.warn('SportScore no disponible:', error);
             return {rows: [], status: 'unavailable', dated: null};
         });
+        const serverQuotePromise=Promise.resolve(client.from('atl_active_1x2_v41').select('fixture_key,kickoff,source,home_odd,draw_odd,away_odd,provider_at,expires_at').limit(2000)).catch(error=>({data:[],error}));
+        const approvedLinksPromise=Promise.resolve(client.from('atl_odds_links_v41').select('provider_id,fixture_key').limit(2000)).catch(error=>({data:[],error}));
         const importedPromise = Promise.resolve(client.from('atl_catalog_odds_events_v39').select('provider_id,country_key,competition,home_team,away_team,kickoff,imported_at,reference_home,reference_draw,reference_away,reference_at').gt('kickoff',new Date(nowMs).toISOString()).order('kickoff').limit(1000)).catch(error=>({data:[],error}));
         const result = [];
         const boundary = new Date(nowMs).toISOString();
@@ -433,7 +436,17 @@ async function runLoadSports(force = false) {
             }
         }
         const imported = await importedPromise;
-        if(!imported?.error) merged = addImported(merged, imported?.data || [], nowMs);
+        const [serverQuotes,approvedLinks]=await Promise.all([serverQuotePromise,approvedLinksPromise]);
+        if(serverQuotes?.error)console.warn('Cuotas 1X2 verificadas no disponibles',serverQuotes.error);
+        if(approvedLinks?.error)console.warn('Vinculos del catalogo no disponibles',approvedLinks.error);
+        const approved=new Map((approvedLinks?.data||[]).map(r=>[r.provider_id,r.fixture_key]));
+        const quoteMap=new Map((serverQuotes?.data||[]).map(r=>[r.fixture_key,r]));
+        // A reviewed provider link supersedes the unlinked calendar row, not existing ticket IDs.
+        if(!imported?.error) merged = addImported(merged,(imported?.data||[]).filter(r=>!approved.has(r.provider_id)),nowMs);
+        for(const m of merged){
+            m.serverQuoteV41=quoteMap.get(m.id)||null;
+            if(m.serverQuoteV41){m.quotes=[m.serverQuoteV41.home_odd,m.serverQuoteV41.draw_odd,m.serverQuoteV41.away_odd].map(Number);m.bookmaker=m.serverQuoteV41.source;}
+        }
         for (const m of merged) m.status = visibleStatus(m);
         merged.sort((a, b) => a.date - b.date);
         matches.splice(0, matches.length, ...merged);

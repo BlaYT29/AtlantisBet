@@ -1,5 +1,5 @@
 import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=840';
-import { matchSourceLabel, uniqueCatalog, referenceValues } from './catalog-v39b.mjs?v=840';
+import { matchSourceLabel, uniqueCatalog, referenceValues, serverValues } from './catalog-v39b.mjs?v=841';
 // --- [BLOQUE 1: IMPORTS Y ESTADO GLOBAL DE LA APP] ---
 import {viewStatus,viewScore} from './live-score.mjs?v=780';
 import {catalogQuote} from './catalog-references.mjs?v=800';
@@ -11,7 +11,7 @@ import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculati
 import {forecastFor,validForecastKey,combinedExtra} from './forecast-markets.mjs?v=810';
 import {client} from './supabase-client.js?v=180';
 import {mountCaptcha, clearCaptcha, resetCaptcha} from './captcha.js';
-import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=840';
+import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=841';
 import {groupCompetitions,competitionGroupId,preMatchOpen,visibleStatus} from './competition-menu.js?v=750';
 
 const MIN_STAKE_CLP=500;
@@ -107,23 +107,8 @@ function isValidChoiceKey(m,key){
   return validForecastKey(key);
 }
 function matchQuotes(m,now=Date.now()){
-  if(m?.informationalOnly)return null;
-  if(!m||m.source==='sportscore')return null;
-  if(preMatchOpen(m,now)){
-    const apiQ=catalogQuote(m,now);
-    if(apiQ&&Array.isArray(apiQ.values)&&apiQ.values.some(x=>roundOdd(x)>1)){
-      return apiQ.values.map(roundOdd);
-    }
-  }
-  const directQuotes=Array.isArray(m.quotes)?m.quotes:null;
-  if(directQuotes&&directQuotes.some(x=>roundOdd(x)>1)){
-    return directQuotes.map(roundOdd);
-  }
-  const manualArr=Array.isArray(m.manualQuotes)?m.manualQuotes:(Array.isArray(m.overrideQuotes)?m.overrideQuotes:(Array.isArray(m.references)?m.references:null));
-  if(manualArr&&manualArr.some(x=>roundOdd(x)>1)){
-    return manualArr.map(roundOdd);
-  }
-  return null;
+  if(!m||!preMatchOpen(m,now))return null;
+  return serverValues(m,now);
 }
 const oddFor=(id,i)=>{
   const m=matches.find(x=>x.id===id);
@@ -148,7 +133,7 @@ function choiceButtons(m,detailView=false){
     return extraMarketOptions(m).length?(detailView?'':`<div class="reference-factors"><button data-match="${m.id}">Ver mercados</button></div>`):'<div class="reference-factors"><small>Cuotas no disponibles</small></div>';
   }
   const choices=values.map((r,i)=>r>1?`<button data-choice="${m.id}:${i}" class="${selections.get(m.id)===i?'active':''}" aria-pressed="${selections.get(m.id)===i}"><small>${pickSide(i)}</small><b>${r.toFixed(2)}</b></button>`:'').filter(Boolean).join('');
-  return choices?`<div class="provider-quotes"><div class="provider-choices">${choices}</div></div>`:'';
+  return choices?`<div class="provider-quotes"><div class="provider-choices">${choices}</div><small>${escapeHTML(m.serverQuoteV41?.source||'')}</small></div>`:'';
 }
 function comparisonOnly(){return [...selections].some(([id,i])=>{const m=matches.find(x=>x.id===id);return !m||!preMatchOpen(m)||!isValidChoiceKey(m,i)||!oddFor(id,i);});}
 
@@ -917,6 +902,10 @@ function validateManualCaps(items){
 async function savePredictions(){
   pruneSelections();
   if(comparisonOnly())throw Error('Una selección no tiene una cuota vigente en el servidor.');
+  const choices=[...selections.values()];
+  const has1x2=choices.some(v=>typeof v==='number');
+  if(has1x2&&choices.some(v=>typeof v!=='number'))throw Error('Confirma las selecciones 1X2 por separado de otros mercados.');
+  if(has1x2&&slipMode==='simple'&&choices.length!==1)throw Error('Confirma un encuentro por ticket simple o utiliza combinada.');
   const bonusWarnings=typeof slipBonusWarnings==='function'?slipBonusWarnings():[];
   if(bonusWarnings.length)throw Error(bonusWarnings[0]);
   const user=currentUser?.id;
