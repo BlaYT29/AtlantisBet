@@ -1,17 +1,17 @@
 import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=840';
-import { matchSourceLabel, uniqueCatalog, referenceValues, serverValues } from './catalog-v39b.mjs?v=841';
+import { matchSourceLabel, uniqueCatalog, referenceValues, serverValues } from './catalog-v39b.mjs?v=842';
 // --- [BLOQUE 1: IMPORTS Y ESTADO GLOBAL DE LA APP] ---
 import {viewStatus,viewScore} from './live-score.mjs?v=780';
 import {catalogQuote} from './catalog-references.mjs?v=800';
 import {visibleCatalog,quoteAvailable,catalogQuoteAvailable} from './catalog-view.mjs?v=830';
 import {readPoints} from './recreation-points.mjs?v=620';
 import {makeCloudPoints,resolvedCount} from './recreation-cloud.mjs?v=700';
-import {inFourDays} from './catalog-sportscore.mjs?v=770';
+import {inFourDays} from './catalog-sportscore.mjs?v=842';
 import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculationSnapshot,predictionOutcome,recordOutcome,ticketCashoutQuote,ticketDisplayOutcome,ticketDisplaySelection} from './prediction-history.mjs?v=761';
 import {forecastFor,validForecastKey,combinedExtra} from './forecast-markets.mjs?v=810';
 import {client} from './supabase-client.js?v=180';
 import {mountCaptcha, clearCaptcha, resetCaptcha} from './captcha.js';
-import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=841';
+import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=842';
 import {groupCompetitions,competitionGroupId,preMatchOpen,visibleStatus} from './competition-menu.js?v=750';
 
 const MIN_STAKE_CLP=500;

@@ -1,3 +1,4 @@
+import { uniqueByIdentity } from './catalog-identity-v42.mjs?v=842';
 import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=840';
 // Catalog information only. Exact, oriented identity; never strip age/gender/category.
 export const textKey=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
@@ -17,7 +18,7 @@ export function identityKey(m){const country=String(m?.league??''),comp=textKey(
 // Preserve the existing object and its ID: do not transplant quotes, scores or tickets.
 export function uniqueCatalog(list,priority=m=>m.informationalOnly?0:1){
  const seenIds=new Set(),seenKeys=new Set(),out=[];
- for(const m of [...list].sort((a,b)=>priority(b)-priority(a))){const key=identityKey(m);if(seenIds.has(m.id)||(key&&seenKeys.has(key)))continue;seenIds.add(m.id);if(key)seenKeys.add(key);out.push(m);}
+ for(const m of uniqueByIdentity(list,priority).sort((a,b)=>priority(b)-priority(a))){const key=identityKey(m);if(seenIds.has(m.id)||(key&&seenKeys.has(key)))continue;seenIds.add(m.id);if(key)seenKeys.add(key);out.push(m);}
  return out.sort((a,b)=>+a.date-+b.date);
 }
 export function normalizeImported(r,now=Date.now()){

@@ -1,8 +1,9 @@
-import { addImported, textKey } from './catalog-v39b.mjs?v=841';
+import { identityMap, attachIdentity } from './catalog-identity-v42.mjs?v=842';
+import { addImported, textKey } from './catalog-v39b.mjs?v=842';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
-import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=770';
+import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=842';
 import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
 import { visibleStatus } from './competition-menu.js?v=290';
@@ -224,6 +225,7 @@ async function runLoadSports(force = false) {
             console.warn('SportScore no disponible:', error);
             return {rows: [], status: 'unavailable', dated: null};
         });
+        const identityPromise=Promise.resolve(client.from('atl_identity_v42').select('alias_key,atl_id,settlement_key').limit(2000)).catch(error=>({data:[],error}));
         const serverQuotePromise=Promise.resolve(client.from('atl_active_1x2_v41').select('fixture_key,kickoff,source,home_odd,draw_odd,away_odd,provider_at,expires_at').limit(2000)).catch(error=>({data:[],error}));
         const approvedLinksPromise=Promise.resolve(client.from('atl_odds_links_v41').select('provider_id,fixture_key').limit(2000)).catch(error=>({data:[],error}));
         const importedPromise = Promise.resolve(client.from('atl_catalog_odds_events_v39').select('provider_id,country_key,competition,home_team,away_team,kickoff,imported_at,reference_home,reference_draw,reference_away,reference_at').gt('kickoff',new Date(nowMs).toISOString()).order('kickoff').limit(1000)).catch(error=>({data:[],error}));
@@ -436,7 +438,9 @@ async function runLoadSports(force = false) {
             }
         }
         const imported = await importedPromise;
-        const [serverQuotes,approvedLinks]=await Promise.all([serverQuotePromise,approvedLinksPromise]);
+        const [serverQuotes,approvedLinks,identityRows]=await Promise.all([serverQuotePromise,approvedLinksPromise,identityPromise]);
+        if(identityRows?.error)console.warn("Identidad ATL no disponible",identityRows.error);
+        const aliases=identityMap(identityRows?.data||[]);
         if(serverQuotes?.error)console.warn('Cuotas 1X2 verificadas no disponibles',serverQuotes.error);
         if(approvedLinks?.error)console.warn('Vinculos del catalogo no disponibles',approvedLinks.error);
         const approved=new Map((approvedLinks?.data||[]).map(r=>[r.provider_id,r.fixture_key]));
@@ -447,6 +451,7 @@ async function runLoadSports(force = false) {
             m.serverQuoteV41=quoteMap.get(m.id)||null;
             if(m.serverQuoteV41){m.quotes=[m.serverQuoteV41.home_odd,m.serverQuoteV41.draw_odd,m.serverQuoteV41.away_odd].map(Number);m.bookmaker=m.serverQuoteV41.source;}
         }
+        merged=merged.map(m=>attachIdentity(m,aliases));
         for (const m of merged) m.status = visibleStatus(m);
         merged.sort((a, b) => a.date - b.date);
         matches.splice(0, matches.length, ...merged);
