@@ -1,13 +1,13 @@
-import {enrichTeamLogos} from './catalog-team-logos-v43.mjs?v=845';
+import {enrichTeamLogos} from './catalog-team-logos-v43.mjs?v=846';
 import { identityMap, attachIdentity } from './catalog-identity-v42.mjs?v=842';
-import { addImported, textKey, normalizeDisplayCompetition } from './catalog-v39b.mjs?v=845';
+import { addImported, textKey, normalizeDisplayCompetition, identityKey } from './catalog-v39b.mjs?v=846';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
-import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=845';
+import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=846';
 import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
-import { visibleStatus } from './competition-menu.js?v=845';
+import { visibleStatus } from './competition-menu.js?v=846';
 
 export const leagues = [['cl', 'Chile'], ['lib', 'Copa Libertadores'], ['sud', 'Copa Sudamericana'], ['pe', 'Perú'], ['ar', 'Argentina'], ['br', 'Brasil'], ['co', 'Colombia'], ['uy', 'Uruguay'], ['py', 'Paraguay'], ['ec', 'Ecuador'], ['bo', 'Bolivia'], ['ve', 'Venezuela'], ['rec', 'Recopa Sudamericana'], ['ucl', 'Champions League'], ['uel', 'Europa League'], ['uecl', 'Conference League'], ['intl', 'Internacionales'], ...europeanCountries];
 export const matches = [];
@@ -224,9 +224,26 @@ async function runLoadSports(force = false) {
 
     try {
         // SportScore starts independently; the old feed is optional historical data.
-        const secondaryPromise = supplementaryScores(nowMs).catch(error => {
+        const browserSecondary = supplementaryScores(nowMs).catch(error => {
             console.warn('SportScore no disponible:', error);
             return {rows: [], status: 'unavailable', dated: null};
+        });
+        const serverSecondary = Promise.resolve(client.from('atl_ss_snapshots_v846')
+            .select('provider_id,kickoff,payload,observed_at').order('kickoff').limit(1000))
+            .catch(error=>({data:[],error}));
+        const secondaryPromise=Promise.all([browserSecondary,serverSecondary]).then(([browser,server])=>{
+            const stored=server?.data||[];
+            if(!stored.length)return browser;
+            // Only genuine provider observations; newer server observation wins for its exact ID.
+            const rows=new Map();
+            for(const r of browser.rows||[]){const m=normalizeScore(r,nowMs,true);if(m)rows.set(m.id,r);}
+            let at=browser.at||0;
+            for(const row of stored){const raw=row.payload,m=normalizeScore(raw,nowMs,true);const observed=Date.parse(row.observed_at);
+                if(!m||m.id.toLowerCase()!==('SS-'+row.provider_id).toLowerCase()||!Number.isFinite(observed))continue;
+                if(!rows.has(m.id)||observed>=(browser.at||0))rows.set(m.id,raw);
+                at=Math.max(at,observed);
+            }
+            return {...browser,rows:[...rows.values()],at,status:browser.status==='unavailable'?'server':browser.status};
         });
         const identityPromise=Promise.resolve(client.from('atl_identity_v42').select('alias_key,atl_id,settlement_key').limit(2000)).catch(error=>({data:[],error}));
         const serverQuotePromise=Promise.resolve(client.from('atl_active_1x2_v41').select('fixture_key,kickoff,source,home_odd,draw_odd,away_odd,provider_at,expires_at').limit(2000)).catch(error=>({data:[],error}));
@@ -456,6 +473,12 @@ async function runLoadSports(force = false) {
             m.linkedOddsProvider=[...approved.entries()].find(([,fid])=>fid===m.id)?.[0]||null;
             if(m.serverQuoteV41){m.quotes=[m.serverQuoteV41.home_odd,m.serverQuoteV41.draw_odd,m.serverQuoteV41.away_odd].map(Number);m.bookmaker=m.serverQuoteV41.source;}
         }
+        // Keep an unverified SportScore candidate available to the admin even if
+        // the visual duplicate was hidden. Only the server may confirm the alias.
+        const potentialSS=[...secondaryByAlias.values()].filter(rows=>rows.length===1).map(rows=>rows[0]);
+        const byIdentity=new Map();
+        for(const m of potentialSS){if(m.status!=='scheduled')continue;const k=identityKey(m);if(!k)continue;const a=byIdentity.get(k)||[];a.push(m);byIdentity.set(k,a);}
+        for(const m of merged){if(m.sportScoreFixtureId||m.source==='sportscore')continue;const a=byIdentity.get(identityKey(m))||[];if(a.length===1)m.pendingSS={id:a[0].id,slug:a[0].ssSlug};}
         merged=merged.map(m=>attachIdentity(m,aliases));
         const logos=await logoPromise;
         enrichTeamLogos(merged,logos?.data||[],[...secondaryByAlias.values()].flat());

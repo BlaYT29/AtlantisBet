@@ -1,5 +1,5 @@
 import { uniqueByIdentity } from './catalog-identity-v42.mjs?v=842';
-import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=845';
+import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=846';
 // Catalog information only. Exact, oriented identity; never strip age/gender/category.
 export const textKey=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 // Explicit aliases, scoped to country. Never remove generic club, age or gender tokens.

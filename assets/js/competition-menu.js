@@ -1,5 +1,5 @@
-import {canonicalCompetitionId} from './catalog-v39b.mjs?v=845';
-import {displayCompetition} from './catalog-names-v40.mjs?v=845';
+import {canonicalCompetitionId} from './catalog-v39b.mjs?v=846';
+import {displayCompetition} from './catalog-names-v40.mjs?v=846';
 import {competitionKey,leagueCountry} from './secondary-source.js?v=740';
 export const competitionGroupId=m=>{const canonical=canonicalCompetitionId(m);if(canonical)return canonical;const k=competitionKey(m.competition,leagueCountry(m.league));return ['liga profesional argentina','primera a','segunda division','copa libertadores','copa sudamericana'].includes(k)?'canonical:'+m.league+':'+k:String(m.competitionId||m.competition);};
 export function groupCompetitions(rows, leagues){

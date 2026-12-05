@@ -1,14 +1,14 @@
-import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=845';
-import { uniqueCatalog, referenceValues, serverValues } from '../../assets/js/catalog-v39b.mjs?v=845';
-import { registrationTarget, adminQuoteDisplay } from '../../assets/js/catalog-admin-v43.mjs?v=845';
+import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=846';
+import { uniqueCatalog, referenceValues, serverValues } from '../../assets/js/catalog-v39b.mjs?v=846';
+import { registrationTargets, batchTargets, adminQuoteDisplay } from '../../assets/js/catalog-admin-v43.mjs?v=846';
 // ============================================================================
 // BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=845';
+import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=846';
 import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
 
-console.info("AtlantisBet catálogo v845 activo");
+console.info("AtlantisBet catálogo v846 activo");
 
 const $ = id => document.getElementById(id);
 const tz = 'America/Santiago';
@@ -429,7 +429,7 @@ function initMatchesTab() {
 // ============================================================================
 // BLOQUE 3: PESTAÑA CUOTAS Y MERCADOS
 // ============================================================================
-async function loadOddsAdmin(root) {
+async function loadOddsAdmin(root,previousReport = '') {
   if (!root) return;
   root.textContent = 'Cargando partidos y cuotas…';
 
@@ -481,7 +481,7 @@ async function loadOddsAdmin(root) {
       const od = digitsOnly ? oddsByFixture.get(digitsOnly) : null;
       const ex = od?.extra_markets || {};
       const displayOdds=adminQuoteDisplay(m,od,nowMs);
-      const target=registrationTarget(m,nowMs,isInFeed);
+      const targets=registrationTargets(m,nowMs,isInFeed);
       const ts = m.date ? new Date(m.date).getTime() : 0;
       const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
       const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
@@ -489,7 +489,7 @@ async function loadOddsAdmin(root) {
       return {
         source: isInFeed ? 'feed' : 'secondary',
         canSaveOdds: isInFeed && !started && !isFinished && ts > nowMs,
-        registerTarget: !started&&!isFinished?target:null,
+        registerTargets: !started&&!isFinished?targets:[],
         oneXTwoOnly: !!(m.catalogRegisteredV43||m.oddsApiId||m.linkedOddsProvider),
         displayedOdds:displayOdds.values,
         oddsLabel:displayOdds.label,
@@ -699,6 +699,14 @@ async function loadOddsAdmin(root) {
         <input type="checkbox" id="showFinishedOdds"> Mostrar finalizados
       </label>
     </div>
+    <div class="tools" style="flex-wrap:wrap;margin:10px 0">
+      <button type="button" id="ssBulk846">Registrar SportScore pendientes</button>
+      <button type="button" id="odBulk846">Registrar Odds API pendientes</button>
+      <button type="button" id="ssSync846">Actualizar SportScore (sin créditos Odds)</button>
+      <button type="button" id="odSync846">Actualizar The Odds API (1X2)</button>
+      <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noQuotes846"> Solo sin cuotas vigentes</label>
+    </div>
+    <pre id="batchReport846" role="status" style="white-space:pre-wrap;max-height:260px;overflow:auto"></pre>
     <p id="oddsMsg" role="status"></p>
     <div class="tablewrap">
       <table>
@@ -717,7 +725,9 @@ async function loadOddsAdmin(root) {
     const q = root.querySelector('#oddsSearch').value.trim().toLowerCase();
     const src = root.querySelector('#oddsSourceFilter').value;
     const includeFinished = root.querySelector('#showFinishedOdds').checked;
+    const onlyMissing=root.querySelector('#noQuotes846').checked;
     return all.filter(it =>
+      (!onlyMissing || !(it.displayedOdds||[it.home,it.draw,it.away]).every(v=>Number(v)>1) || /no verificadas|pendiente de vínculo/.test(it.oddsLabel||'')) &&
       (includeFinished || !it.isFinished) &&
       (!src || it.source === src) &&
       (!q || `${it.title} ${it.league} ${it.key}`.toLowerCase().includes(q))
@@ -743,12 +753,13 @@ async function loadOddsAdmin(root) {
           <td><span class="tag ${it.started && !it.isFinished ? 'live' : (!it.isFinished ? 'pending' : '')}">${escape(it.statusText)}</span></td>
           <td><b>${escape(b1x2)}</b>${it.oddsLabel?`<br><small>${escape(it.oddsLabel)}</small>`:''}</td>
           <td>${extraCount ? `${extraCount} extra` : 'Solo 1X2'}</td>
-          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : it.registerTarget?'':`<small>${it.isInFeed ? 'Edición cerrada' : 'Pendiente de registro verificable'}</small>`}${it.registerTarget?` <button type="button" class="register-catalog-row-btn" data-idx="${idx}">${it.canSaveOdds?'Vincular cuotas API':'Registrar encuentro'}</button>`:''}</td>
+          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : it.registerTargets?.length?'':`<small>${it.isInFeed ? 'Edición cerrada' : 'Pendiente de registro verificable'}</small>`}${(it.registerTargets||[]).map((t,j)=>` <button type="button" class="register-catalog-row-btn" data-idx="${idx}" data-target="${j}">${t.kind==='odds'?'Registrar Odds API':'Registrar SportScore'}</button>`).join('')}</td>
         </tr>
       `;
     }).join('') || '<tr><td colspan="5">No hay encuentros para mostrar.</td></tr>';
 
     root.querySelectorAll('.edit-odds-row-btn').forEach(btn => {
+      btn.disabled=batchBusy;
       btn.onclick = () => {
         selectedItem = slice[Number(btn.dataset.idx)];
         renderEditor();
@@ -757,27 +768,60 @@ async function loadOddsAdmin(root) {
     });
 
     root.querySelectorAll('.register-catalog-row-btn').forEach(btn=>{
-      btn.onclick=async()=>{
-        const item=slice[Number(btn.dataset.idx)],target=item?.registerTarget;
-        if(!target||item.ts<=Date.now())return;
-        if(!confirm('Registrar '+item.title+' ('+item.dateText+')? Confirma que verificaste que corresponde al partido y que podrás gestionar su resultado real desde Encuentros. El registro puede habilitar cuotas 1X2 vigentes. No genera marcadores ni tickets.'))return;
-        btn.disabled=true;
-        try{
-          const {data,error}=await client.functions.invoke('atl-odds-coverage',{body:{action:'register-catalog',...target,includeOdds:false,confirm:true}});
-          if(error){let msg=error.message;try{const detail=await error.context?.json();msg=detail?.error||msg;}catch{}throw Error(msg);}
-          if(!data?.fixture_key)throw Error(data?.error||'El servidor no confirmó el registro');
-          await loadSports(true);
-          notifyAdmin('Encuentro registrado',item.title+' · '+data.fixture_key);
-          if(root.isConnected)await loadOddsAdmin(root);
-        }catch(err){alert(err.message||'No se pudo registrar el encuentro');}
-        finally{if(btn.isConnected)btn.disabled=false;}
+      btn.disabled=batchBusy;
+      btn.onclick=()=>{
+        const item=slice[Number(btn.dataset.idx)],target=item?.registerTargets?.[Number(btn.dataset.target)];
+        if(target)runRegistration([{target,title:item.title}]);
       };
     });
-
+    root.querySelector('#ssBulk846').disabled=batchBusy||!batchTargets(filtered,'sportscore').length;
+    root.querySelector('#odBulk846').disabled=batchBusy||!batchTargets(filtered,'odds').length;
+    root.querySelector('#ssBulk846').textContent='Registrar SportScore ('+batchTargets(filtered,'sportscore').length+')';
+    root.querySelector('#odBulk846').textContent='Registrar Odds API ('+batchTargets(filtered,'odds').length+')';
     root.querySelector('#oddsPrevPage').disabled = page <= 0;
     root.querySelector('#oddsNextPage').disabled = (page + 1) >= totalPages;
   };
 
+  let batchBusy=false;
+  const report=root.querySelector('#batchReport846');report.textContent=previousReport;
+  async function invokeCoverage(body){
+    const {data,error}=await client.functions.invoke('atl-odds-coverage',{body});
+    if(error){let msg=error.message;try{const detail=await error.context?.json();msg=detail?.error||msg;}catch{}throw Error(msg);}
+    if(data?.error)throw Error(data.error);return data;
+  }
+  function lockControls(on){batchBusy=on;for(const el of root.querySelectorAll('#ssBulk846,#odBulk846,#ssSync846,#odSync846,.register-catalog-row-btn,.edit-odds-row-btn'))el.disabled=on;}
+  async function runRegistration(items){
+    if(batchBusy||!items.length)return;
+    if(!confirm('Registrar '+items.length+' encuentro(s) del filtro completo, no solo esta página. Confirma que verificaste las identidades y que gestionarás sus resultados reales. Puede habilitar cuotas 1X2. No se consultará The Odds API ni se generarán tickets o marcadores.'))return;
+    lockControls(true);let ok=0,failed=0,stopped=false;const issues=[];
+    try{
+      for(const {target,title} of items){
+        if(!root.isConnected){stopped=true;break;}
+        report.textContent=`Registrando ${ok+failed+1}/${items.length}: ${title}…`;
+        try{const data=await invokeCoverage({action:'register-catalog',...target,includeOdds:false,confirm:true});if(!data?.fixture_key)throw Error('Registro no confirmado');ok++;}
+        catch(e){failed++;const message=e.message||'Error';issues.push(title+': '+message);if(/HTTP (401|403|429)|Acceso denegado|Sesión requerida/i.test(message)){stopped=true;break;}}
+      }
+    }finally{
+      const summary=`Registrados: ${ok} · Errores: ${failed} · Sin intentar: ${items.length-ok-failed}${stopped?' · Proceso detenido por acceso o navegación.':''}`+(issues.length?'\n'+issues.join('\n'):'');
+      report.textContent=summary;lockControls(false);
+      if(root.isConnected){await loadSports(true);await loadOddsAdmin(root,summary);}
+    }
+  }
+  async function refreshProvider(kind){
+    if(batchBusy)return;
+    if(kind==='odds'&&!confirm('Consultar 1X2 de ligas configuradas, incluyendo grandes ligas y Libertadores. Consume hasta 10 créditos si no hay caché. ¿Continuar?'))return;
+    lockControls(true);report.textContent='Consultando '+kind+'…';let summary='';
+    try{const data=await invokeCoverage(kind==='odds'?{action:'odds-only',includeOdds:true,expanded:true,includeExtra:false}:{action:'sportscore-sync',calendar:true,includeOdds:false});
+      if(kind==='odds')summary=`The Odds API: ${data.cached?'respuesta en caché':(data.used??'?')+' créditos informados'} · ${data.remaining??'?'} restantes · ${data.catalogSaved??0} encuentros guardados.\n`+(data.rows||[]).map(r=>r.label+': '+(r.error||String(r.catalogSaved??0)+' registros')).join('\n');
+      else{const r=data.sportscore||{};summary=`SportScore: ${r.days??0} días consultados · ${r.observations??0} observaciones · ${r.saved??0} cuotas válidas · ${r.noValid??0} sin cuota válida · ${r.errors??0} errores. Créditos Odds: 0.`+(r.skipped?'\nPausa: '+(r.reason||'consulta reciente'):'')+(r.issues?.length?'\n'+r.issues.join('\n'):'');}
+    }catch(e){summary=e.message||'No se pudo actualizar';}
+    finally{report.textContent=summary;lockControls(false);if(root.isConnected){await loadSports(true);await loadOddsAdmin(root,summary);}}
+  }
+  root.querySelector('#ssBulk846').onclick=()=>runRegistration(batchTargets(getFiltered(),'sportscore'));
+  root.querySelector('#odBulk846').onclick=()=>runRegistration(batchTargets(getFiltered(),'odds'));
+  root.querySelector('#ssSync846').onclick=()=>refreshProvider('sportscore');
+  root.querySelector('#odSync846').onclick=()=>refreshProvider('odds');
+  root.querySelector('#noQuotes846').onchange=()=>{page=0;renderList();};
   root.querySelector('#oddsSearch').oninput = () => { page = 0; renderList(); };
   root.querySelector('#oddsSourceFilter').onchange = () => { page = 0; renderList(); };
   root.querySelector('#showFinishedOdds').onchange = () => { page = 0; renderList(); };

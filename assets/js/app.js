@@ -1,20 +1,20 @@
-import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=845';
-import { matchSourceLabel, uniqueCatalog, referenceValues, serverValues } from './catalog-v39b.mjs?v=845';
+import { displayTeam, displayCompetition } from './catalog-names-v40.mjs?v=846';
+import { matchSourceLabel, uniqueCatalog, referenceValues, serverValues } from './catalog-v39b.mjs?v=846';
 // --- [BLOQUE 1: IMPORTS Y ESTADO GLOBAL DE LA APP] ---
 import {viewStatus,viewScore} from './live-score.mjs?v=780';
 import {catalogQuote} from './catalog-references.mjs?v=800';
 import {visibleCatalog,quoteAvailable,catalogQuoteAvailable} from './catalog-view.mjs?v=830';
 import {readPoints} from './recreation-points.mjs?v=620';
 import {makeCloudPoints,resolvedCount} from './recreation-cloud.mjs?v=700';
-import {inFourDays} from './catalog-sportscore.mjs?v=845';
+import {inFourDays} from './catalog-sportscore.mjs?v=846';
 import {fixtureFor,fixtureState,recordState,filterRecords,formatPoints,calculationSnapshot,predictionOutcome,recordOutcome,ticketCashoutQuote,ticketDisplayOutcome,ticketDisplaySelection} from './prediction-history.mjs?v=761';
 import {forecastFor,validForecastKey,combinedExtra} from './forecast-markets.mjs?v=810';
 import {client} from './supabase-client.js?v=180';
 import {mountCaptcha, clearCaptcha, resetCaptcha} from './captcha.js';
-import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=845';
-import {groupCompetitions,competitionGroupId,preMatchOpen,visibleStatus} from './competition-menu.js?v=845';
+import {leagues,matches,label,name,img,loadSports,feedError,detailContent,safeLogo,secondaryStatus,secondaryDateStatus,enrichSports} from './data.js?v=846';
+import {groupCompetitions,competitionGroupId,preMatchOpen,visibleStatus} from './competition-menu.js?v=846';
 
-console.info("AtlantisBet catálogo v845 activo");
+console.info("AtlantisBet catálogo v846 activo");
 
 const MIN_STAKE_CLP=500;
 const MAX_STAKE_CLP=1000000;

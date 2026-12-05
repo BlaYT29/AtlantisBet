@@ -1,4 +1,4 @@
-import {displayTeam, textKey} from './catalog-names-v40.mjs?v=845';
+import {displayTeam, textKey} from './catalog-names-v40.mjs?v=846';
 const countries={chile:'cl',argentina:'ar',brazil:'br',brasil:'br',colombia:'co',peru:'pe',uruguay:'uy',bolivia:'bo',england:'en',inglaterra:'en',spain:'es',espana:'es',italy:'it',italia:'it',germany:'de',alemania:'de',france:'fr',francia:'fr'};
 const leagues={39:'en',140:'es',135:'it',78:'de',61:'fr',265:'cl',128:'ar',71:'br',72:'br'};
 const allowed=new Set(Object.values(countries));
