@@ -8,7 +8,7 @@ import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } 
 import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
 
-console.info("AtlantisBet catálogo v846 activo");
+console.info("AtlantisBet catálogo v847 activo (diagnóstico SportScore)");
 
 const $ = id => document.getElementById(id);
 const tz = 'America/Santiago';
@@ -813,7 +813,7 @@ async function loadOddsAdmin(root,previousReport = '') {
     lockControls(true);report.textContent='Consultando '+kind+'…';let summary='';
     try{const data=await invokeCoverage(kind==='odds'?{action:'odds-only',includeOdds:true,expanded:true,includeExtra:false}:{action:'sportscore-sync',calendar:true,includeOdds:false});
       if(kind==='odds')summary=`The Odds API: ${data.cached?'respuesta en caché':(data.used??'?')+' créditos informados'} · ${data.remaining??'?'} restantes · ${data.catalogSaved??0} encuentros guardados.\n`+(data.rows||[]).map(r=>r.label+': '+(r.error||String(r.catalogSaved??0)+' registros')).join('\n');
-      else{const r=data.sportscore||{};summary=`SportScore: ${r.days??0} días consultados · ${r.observations??0} observaciones · ${r.saved??0} cuotas válidas · ${r.noValid??0} sin cuota válida · ${r.errors??0} errores. Créditos Odds: 0.`+(r.skipped?'\nPausa: '+(r.reason||'consulta reciente'):'')+(r.issues?.length?'\n'+r.issues.join('\n'):'');}
+      else{const r=data.sportscore||{};summary=`SportScore: ${r.listRequests??0} listas públicas consultadas · ${r.listCount??0} encuentros recibidos · ${r.attempted??0} detalles consultados · ${r.observations??0} observaciones · ${r.saved??0} cuotas válidas · ${r.noValid??0} sin cuota válida · ${r.errors??0} errores. Créditos Odds: 0.`+(r.skipped?'\nPausa: '+(r.reason||'consulta reciente')+(r.blockedUntil?' · hasta '+r.blockedUntil:''):'')+(r.issues?.length?'\n'+r.issues.join('\n'):'');}
     }catch(e){summary=e.message||'No se pudo actualizar';}
     finally{report.textContent=summary;lockControls(false);if(root.isConnected){await loadSports(true);await loadOddsAdmin(root,summary);}}
   }
