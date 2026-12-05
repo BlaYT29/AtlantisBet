@@ -1,6 +1,15 @@
 // Display aliases only; never rewrite ticket IDs or stored selections.
 export const textKey=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim().replace(/\s+/g,' ');
 const pairs=[
+ ["Toulouse FC","Toulouse"],["Paris SG","Paris Saint-Germain"],["PSG","Paris Saint-Germain"],["Paris Saint-Germain FC","Paris Saint-Germain"],
+ ["FC Bayern Munich","Bayern Múnich"],["FC Bayern Munchen","Bayern Múnich"],["SC Paderborn 07","Paderborn"],["Paderborn 07","Paderborn"],
+ ["Deportivo Alaves","Alavés"],["RCD Espanyol","Espanyol"],["RCD Espanyol de Barcelona","Espanyol"],
+ ["Chelsea FC","Chelsea"],["Liverpool FC","Liverpool"],["Manchester United FC","Manchester United"],["Manchester City FC","Manchester City"],
+ ["FC Barcelona","Barcelona"],["Real Madrid CF","Real Madrid"],["Villarreal CF","Villarreal"],["SSC Napoli","Napoli"],["US Lecce","Lecce"],
+ ["Bologna FC 1909","Bologna"],["Bologna FC","Bologna"],["FC Internazionale Milano","Inter de Milán"],["Inter Milano","Inter de Milán"],
+ ["LOSC Lille","Lille"],["AJ Auxerre","Auxerre"],["RC Strasbourg","Strasbourg"],["RC Strasbourg Alsace","Strasbourg"],["FC Lorient","Lorient"],["Angers SCO","Angers"],["Olympique de Marseille","Marsella"],["OGC Nice","Niza"],
+
+  ["Tristan Suarez","Tristán Suárez"],["Colon de Santa Fe","Colón de Santa Fe"],["Atletico de Madrid B","Atlético de Madrid B"],["CF Rayo Majadahonda","Rayo Majadahonda"],["Merida AD","Mérida"],["Zamora CF","Zamora"],["Mirandes","Mirandés"],["Extremadura UD","Extremadura"],["Burgos CF","Burgos"],["Cadiz CF","Cádiz"],["Cordoba","Córdoba"],["UD Las Palmas","Las Palmas"],
   [
     "Universidad Católica (CHI)",
     "Universidad Católica"
@@ -249,5 +258,5 @@ const pairs=[
 const display=new Map(pairs.map(([a,b])=>[textKey(a),b]));
 export function displayTeam(value){const raw=String(value??'').trim();return display.get(textKey(raw))||raw;}
 const leagueNames=new Map(Object.entries({
- 'peruvian liga 1':'Liga 1','argentine reserve league':'Reserva de Argentina','argentine reserva':'Reserva de Argentina','argentina reserve league':'Reserva de Argentina','argentine youth league':'Liga Juvenil de Argentina','argentine juvenil liga':'Liga Juvenil de Argentina','argentina youth league':'Liga Juvenil de Argentina','bra cp sub-20':'BRA CP Sub-20','bra cp u20':'BRA CP Sub-20','uruguay copa':'Copa Uruguay','uruguay cup':'Copa Uruguay','bolivian primera division':'Primera División','premier liga':'Premier League','english premier league':'Premier League','premier league':'Premier League','la liga':'LaLiga','laliga':'LaLiga','copa libertadores':'Copa Libertadores','colombia primera a':'Primera A','brazilian league':'Brasileirão Serie A','brazil serie a':'Brasileirão Serie A'}));
+ 'french ligue 1':'Ligue 1','french ligue one':'Ligue 1','german bundesliga':'Bundesliga','spanish la liga':'LaLiga','spanish primera division':'LaLiga','english premier league':'Premier League','chilean primera division':'Primera División','chilean primera division a':'Primera División','liga profesional argentina':'Primera División','argentine primera division':'Primera División','italian serie a':'Serie A','arg prima nacional':'Primera Nacional','arg primera nacional':'Primera Nacional','english u21 liga copa':'Copa de la Liga Sub-21','english u21 league cup':'Copa de la Liga Sub-21','german bundesliga 5':'Quinta división alemana','italian campionato primavera 1':'Primavera 1','spanish primera division rfef':'Primera Federación','spanish segunda division':'Segunda División','peruvian liga 1':'Liga 1','argentine reserve league':'Reserva de Argentina','argentine reserva':'Reserva de Argentina','argentina reserve league':'Reserva de Argentina','argentine youth league':'Liga Juvenil de Argentina','argentine juvenil liga':'Liga Juvenil de Argentina','argentina youth league':'Liga Juvenil de Argentina','bra cp sub-20':'BRA CP Sub-20','bra cp u20':'BRA CP Sub-20','uruguay copa':'Copa Uruguay','uruguay cup':'Copa Uruguay','bolivian primera division':'Primera División','premier liga':'Premier League','english premier league':'Premier League','premier league':'Premier League','la liga':'LaLiga','laliga':'LaLiga','copa libertadores':'Copa Libertadores','colombia primera a':'Primera A','brazilian league':'Brasileirão Serie A','brazil serie a':'Brasileirão Serie A'}));
 export function displayCompetition(value){return String(value??'').split(' · ').map(s=>leagueNames.get(textKey(s))||s.trim()).join(' · ');}

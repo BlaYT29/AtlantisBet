@@ -1,4 +1,4 @@
-import { identityKey } from './catalog-v39b.mjs?v=842';
+import { identityKey } from './catalog-v39b.mjs?v=845';
 import {liveSnapshot,canUseLive,secondaryFinalSnapshot,canShowSecondaryFinal} from './live-score.mjs?v=770';
 import {marketReferences} from './sportscore-references.mjs?v=690';
 // Sports information only. No monetary operations or price feeds.

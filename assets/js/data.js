@@ -1,12 +1,13 @@
+import {enrichTeamLogos} from './catalog-team-logos-v43.mjs?v=845';
 import { identityMap, attachIdentity } from './catalog-identity-v42.mjs?v=842';
-import { addImported, textKey } from './catalog-v39b.mjs?v=842';
+import { addImported, textKey, normalizeDisplayCompetition } from './catalog-v39b.mjs?v=845';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
-import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=842';
+import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=845';
 import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
-import { visibleStatus } from './competition-menu.js?v=290';
+import { visibleStatus } from './competition-menu.js?v=845';
 
 export const leagues = [['cl', 'Chile'], ['lib', 'Copa Libertadores'], ['sud', 'Copa Sudamericana'], ['pe', 'Perú'], ['ar', 'Argentina'], ['br', 'Brasil'], ['co', 'Colombia'], ['uy', 'Uruguay'], ['py', 'Paraguay'], ['ec', 'Ecuador'], ['bo', 'Bolivia'], ['ve', 'Venezuela'], ['rec', 'Recopa Sudamericana'], ['ucl', 'Champions League'], ['uel', 'Europa League'], ['uecl', 'Conference League'], ['intl', 'Internacionales'], ...europeanCountries];
 export const matches = [];
@@ -95,11 +96,13 @@ export function normalize(row) {
     const europe = europeanCompetition(l.id), date = new Date(row.fixture_date);
     const exactId = exactFixtureId(row.fixture_id), providerId = ssFixtureId(f.sportscore_id);
     // Imported SportScore records can lack country metadata. Preserve the record without guessing an ambiguous country.
-    const league = europe?.[0] || comps[l.id] || (countries[l.country] || countryCode(l.country) || countryCode(x.country)) || (providerId ? (knownCountryBySportScoreId.get(providerId) || leagueByTitle[String(l.name||'').trim().toLowerCase()] || 'intl') : '');
+    const league = europe?.[0] || comps[l.id] || (countries[l.country] || countryCode(l.country) || (leagues.some(q=>q[0]===l.country)?l.country:'') || countryCode(x.country)) || (providerId ? (knownCountryBySportScoreId.get(providerId) || leagueByTitle[String(l.name||'').trim().toLowerCase()] || 'intl') : '');
     if (!exactId || !league || !Number.isFinite(+date) || !x.teams?.home?.name || !x.teams?.away?.name) return null;
     return {
         source: 'api',
-        calendarOnly: !!europe && !f.odds_api_id,
+        calendarOnly: !!europe && !f.odds_api_id && !providerId,
+        catalogRegisteredV43: f.catalog_registration_v43===true,
+        ssSlug: typeof f.sportscore_slug==='string'?f.sportscore_slug:'',
         oddsApiId: typeof f.odds_api_id==='string' ? f.odds_api_id : null,
         id: 'AF-' + exactId,
         rawFixtureId: exactId,
@@ -228,6 +231,7 @@ async function runLoadSports(force = false) {
         const identityPromise=Promise.resolve(client.from('atl_identity_v42').select('alias_key,atl_id,settlement_key').limit(2000)).catch(error=>({data:[],error}));
         const serverQuotePromise=Promise.resolve(client.from('atl_active_1x2_v41').select('fixture_key,kickoff,source,home_odd,draw_odd,away_odd,provider_at,expires_at').limit(2000)).catch(error=>({data:[],error}));
         const approvedLinksPromise=Promise.resolve(client.from('atl_odds_links_v41').select('provider_id,fixture_key').limit(2000)).catch(error=>({data:[],error}));
+        const logoPromise=Promise.resolve(client.from('atl_team_logos_v43').select('country,league_id,team_name,logo').limit(2000)).catch(error=>({data:[],error}));
         const importedPromise = Promise.resolve(client.from('atl_catalog_odds_events_v39').select('provider_id,country_key,competition,home_team,away_team,kickoff,imported_at,reference_home,reference_draw,reference_away,reference_at').gt('kickoff',new Date(nowMs).toISOString()).order('kickoff').limit(1000)).catch(error=>({data:[],error}));
         const result = [];
         const boundary = new Date(nowMs).toISOString();
@@ -449,10 +453,14 @@ async function runLoadSports(force = false) {
         if(!imported?.error) merged = addImported(merged,(imported?.data||[]).filter(r=>!approved.has(r.provider_id)),nowMs);
         for(const m of merged){
             m.serverQuoteV41=quoteMap.get(m.id)||null;
+            m.linkedOddsProvider=[...approved.entries()].find(([,fid])=>fid===m.id)?.[0]||null;
             if(m.serverQuoteV41){m.quotes=[m.serverQuoteV41.home_odd,m.serverQuoteV41.draw_odd,m.serverQuoteV41.away_odd].map(Number);m.bookmaker=m.serverQuoteV41.source;}
         }
         merged=merged.map(m=>attachIdentity(m,aliases));
+        const logos=await logoPromise;
+        enrichTeamLogos(merged,logos?.data||[],[...secondaryByAlias.values()].flat());
         for (const m of merged) m.status = visibleStatus(m);
+        merged=merged.map(normalizeDisplayCompetition);
         merged.sort((a, b) => a.date - b.date);
         matches.splice(0, matches.length, ...merged);
         feedError = null;

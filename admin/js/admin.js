@@ -1,10 +1,14 @@
-import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=840';
+import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=845';
+import { uniqueCatalog, referenceValues, serverValues } from '../../assets/js/catalog-v39b.mjs?v=845';
+import { registrationTarget, adminQuoteDisplay } from '../../assets/js/catalog-admin-v43.mjs?v=845';
 // ============================================================================
 // BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=842';
+import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=845';
 import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
+
+console.info("AtlantisBet catálogo v845 activo");
 
 const $ = id => document.getElementById(id);
 const tz = 'America/Santiago';
@@ -337,7 +341,7 @@ function initMatchesTab() {
 
         if (nextSt === 'finished') {
           const { error: finishErr } = await client.rpc('atl_finish_fixture', {
-            p_fixture_id: targetMatch.oddsApiId ? targetMatch.id : fixtureKey,
+            p_fixture_id: (targetMatch.oddsApiId || targetMatch.catalogRegisteredV43) ? targetMatch.id : fixtureKey,
             p_home_goals: hg,
             p_away_goals: ag,
             p_match_status: 'finished'
@@ -468,14 +472,16 @@ async function loadOddsAdmin(root) {
   const nowMs = Date.now();
   const cutoffPastMs = nowMs - (3 * 60 * 60 * 1000);
 
-  const feedItems = (matches || [])
+  const feedItems = uniqueCatalog((matches || []).filter(m=>m.source!=='manual'),m=>m.source==='api'?4:m.source==='sportscore'?3:1)
     .filter(m => m.source !== 'manual')
     .map(m => {
       const rawStr = String(m.id || '').trim();
-      const digitsOnly = resolveFeedLink(m, feedIndex);
+      const digitsOnly = resolveFeedLink(m, feedIndex) || (/^AF-[1-9]\d*$/.test(m.settlementKey||'') ? resolveFeedLink({...m,id:m.settlementKey},feedIndex) : '');
       const isInFeed = Boolean(digitsOnly && validFeedIds.has(digitsOnly));
       const od = digitsOnly ? oddsByFixture.get(digitsOnly) : null;
       const ex = od?.extra_markets || {};
+      const displayOdds=adminQuoteDisplay(m,od,nowMs);
+      const target=registrationTarget(m,nowMs,isInFeed);
       const ts = m.date ? new Date(m.date).getTime() : 0;
       const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
       const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
@@ -483,6 +489,10 @@ async function loadOddsAdmin(root) {
       return {
         source: isInFeed ? 'feed' : 'secondary',
         canSaveOdds: isInFeed && !started && !isFinished && ts > nowMs,
+        registerTarget: !started&&!isFinished?target:null,
+        oneXTwoOnly: !!(m.catalogRegisteredV43||m.oddsApiId||m.linkedOddsProvider),
+        displayedOdds:displayOdds.values,
+        oddsLabel:displayOdds.label,
         isInFeed,
         key: digitsOnly || rawStr,
         title: `${displayTeam(m.home)} — ${displayTeam(m.away)}`,
@@ -492,9 +502,9 @@ async function loadOddsAdmin(root) {
         started,
         isFinished,
         statusText: isFinished ? 'Finalizado / Pasado' : (started ? 'Iniciado / Bloqueado' : 'Programado'),
-        home: od?.home ?? '',
-        draw: od?.draw ?? '',
-        away: od?.away ?? '',
+        home: od?.bookmaker_id===999 ? od.home??'' : displayOdds.values?.[0]??'',
+        draw: od?.bookmaker_id===999 ? od.draw??'' : displayOdds.values?.[1]??'',
+        away: od?.bookmaker_id===999 ? od.away??'' : displayOdds.values?.[2]??'',
         extraMarkets: ex
       };
     });
@@ -569,6 +579,8 @@ async function loadOddsAdmin(root) {
           <label>Visita (2) <input type="text" inputmode="decimal" id="edAway" value="${escape(selectedItem.away)}" style="width:90px"></label>
         </div>
 
+        ${selectedItem.oneXTwoOnly?'<p class="muted">El registro nuevo está limitado a 1X2. Los mercados adicionales anteriores no se alteran.</p>':''}
+        <div ${selectedItem.oneXTwoOnly?'hidden':''}>
         <h4 style="margin:14px 0 6px">2. Ambos anotan</h4>
         <div class="tools">
           <label>Sí anotan ambos <input type="text" inputmode="decimal" id="edBttsYes" value="${escape(ex.btts_yes ?? '')}" style="width:90px"></label>
@@ -594,6 +606,7 @@ async function loadOddsAdmin(root) {
           </table>
         </div>
 
+        </div>
         <div class="tools" style="margin-top:14px">
           <button type="button" id="saveAllOddsBtn" ${selectedItem.canSaveOdds ? '' : 'disabled'}>Guardar cuotas</button>
         </div>
@@ -617,8 +630,8 @@ async function loadOddsAdmin(root) {
       const by = parseOdd(host.querySelector('#edBttsYes').value);
       const bn = parseOdd(host.querySelector('#edBttsNo').value);
 
-      if ([h, d, a, by, bn].some(v => Number.isNaN(v)) || h == null || a == null) {
-        alert('Revisa las cuotas: Local y Visita son obligatorias (mayores a 1.00).');
+      if ([h, d, a, by, bn].some(v => Number.isNaN(v)) || h == null || a == null || (selectedItem.oneXTwoOnly&&d==null)) {
+        alert('Revisa las cuotas: Local y Visita son obligatorias; para los registros nuevos, también Empate (mayores a 1.00).');
         return;
       }
 
@@ -639,9 +652,11 @@ async function loadOddsAdmin(root) {
       }
 
       const extraMarkets = { ...(selectedItem.extraMarkets || {}) };
+      if(!selectedItem.oneXTwoOnly){
       if (by != null) extraMarkets.btts_yes = by; else delete extraMarkets.btts_yes;
       if (bn != null) extraMarkets.btts_no = bn; else delete extraMarkets.btts_no;
       if (Object.keys(totalGoals).length) extraMarkets.total_goals = totalGoals; else delete extraMarkets.total_goals;
+      }
 
       const btn = host.querySelector('#saveAllOddsBtn');
       const targetItem = selectedItem;
@@ -662,7 +677,7 @@ async function loadOddsAdmin(root) {
         targetItem.extraMarkets = extraMarkets;
         await loadSports(true);
         notifyAdmin('Cuotas guardadas', targetItem.title);
-        if (root.isConnected) renderList();
+        if (root.isConnected) await loadOddsAdmin(root);
       } catch (err) {
         alert(err.message || 'No se pudieron guardar las cuotas.');
       } finally {
@@ -721,14 +736,14 @@ async function loadOddsAdmin(root) {
     root.querySelector('#oddsTbody').innerHTML = slice.map((it, idx) => {
       const ex = it.extraMarkets || {};
       const extraCount = (ex.btts_yes || ex.btts_no ? 1 : 0) + (ex.total_goals ? Object.keys(ex.total_goals).length : 0);
-      const b1x2 = [it.home, it.draw, it.away].filter(v => v !== '' && v != null).join(' / ') || 'Sin cuotas';
+      const b1x2 = (it.displayedOdds||[it.home,it.draw,it.away]).filter(v=>v!==''&&v!=null).join(' / ') || 'Sin cuotas';
       return `
         <tr>
           <td><b>${escape(it.title)}</b><br><small>${escape(it.league)} · ${escape(it.dateText)}</small></td>
           <td><span class="tag ${it.started && !it.isFinished ? 'live' : (!it.isFinished ? 'pending' : '')}">${escape(it.statusText)}</span></td>
-          <td><b>${escape(b1x2)}</b></td>
+          <td><b>${escape(b1x2)}</b>${it.oddsLabel?`<br><small>${escape(it.oddsLabel)}</small>`:''}</td>
           <td>${extraCount ? `${extraCount} extra` : 'Solo 1X2'}</td>
-          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : `<small>${it.isInFeed ? 'Edición cerrada' : 'Sin registro en feed'}</small>`}</td>
+          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : it.registerTarget?'':`<small>${it.isInFeed ? 'Edición cerrada' : 'Pendiente de registro verificable'}</small>`}${it.registerTarget?` <button type="button" class="register-catalog-row-btn" data-idx="${idx}">${it.canSaveOdds?'Vincular cuotas API':'Registrar encuentro'}</button>`:''}</td>
         </tr>
       `;
     }).join('') || '<tr><td colspan="5">No hay encuentros para mostrar.</td></tr>';
@@ -738,6 +753,24 @@ async function loadOddsAdmin(root) {
         selectedItem = slice[Number(btn.dataset.idx)];
         renderEditor();
         root.querySelector('#oddsEditorBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+    });
+
+    root.querySelectorAll('.register-catalog-row-btn').forEach(btn=>{
+      btn.onclick=async()=>{
+        const item=slice[Number(btn.dataset.idx)],target=item?.registerTarget;
+        if(!target||item.ts<=Date.now())return;
+        if(!confirm('Registrar '+item.title+' ('+item.dateText+')? Confirma que verificaste que corresponde al partido y que podrás gestionar su resultado real desde Encuentros. El registro puede habilitar cuotas 1X2 vigentes. No genera marcadores ni tickets.'))return;
+        btn.disabled=true;
+        try{
+          const {data,error}=await client.functions.invoke('atl-odds-coverage',{body:{action:'register-catalog',...target,includeOdds:false,confirm:true}});
+          if(error){let msg=error.message;try{const detail=await error.context?.json();msg=detail?.error||msg;}catch{}throw Error(msg);}
+          if(!data?.fixture_key)throw Error(data?.error||'El servidor no confirmó el registro');
+          await loadSports(true);
+          notifyAdmin('Encuentro registrado',item.title+' · '+data.fixture_key);
+          if(root.isConnected)await loadOddsAdmin(root);
+        }catch(err){alert(err.message||'No se pudo registrar el encuentro');}
+        finally{if(btn.isConnected)btn.disabled=false;}
       };
     });
 
