@@ -1,13 +1,14 @@
+import {allowedCompetition,scopeLeague} from './league-scope-v848.mjs?v=848';
 import { identityKey } from './catalog-v39b.mjs?v=846';
 import {liveSnapshot,canUseLive,secondaryFinalSnapshot,canShowSecondaryFinal} from './live-score.mjs?v=770';
 import {marketReferences} from './sportscore-references.mjs?v=690';
 // Sports information only. No monetary operations or price feeds.
 import {sourceUrl,responseMatches,matchPhase,compareCoverage,mergeRows,matchSlug,isPriority,teamMatches,teamKey,competitionKey,competitionTitle,leagueCountry} from './secondary-source.js?v=740';
-const countries={chile:'cl',argentina:'ar',brazil:'br',brasil:'br',colombia:'co',peru:'pe',uruguay:'uy',england:'en',spain:'es',espana:'es',italy:'it',germany:'de',france:'fr'};
+const countries={chile:'cl',argentina:'ar',brazil:'br',brasil:'br',colombia:'co',peru:'pe',uruguay:'uy',ecuador:'ec',paraguay:'py',bolivia:'bo',venezuela:'ve',england:'en',spain:'es',espana:'es',italy:'it',germany:'de',france:'fr'};
 const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
 const name=x=>typeof x==='string'?x:typeof x?.name==='string'?x.name:'';
 export const sportsConfig=Object.freeze({sportScoreEnabled:true, datedFixturesExperimental:true});
-const catalogEligible=m=>isPriority(m)||Object.hasOwn(countries,norm(name(m?.country)||name(m?.country_name)))||/^(uefa )?champions league$/.test(norm(name(m?.competition)));
+const catalogEligible=m=>allowedCompetition(m);
 const scoreValue=x=>x!==null&&x!==undefined&&/^\d+$/.test(String(x));
 const logo=x=>{try{const u=new URL(x);return u.protocol==='https:'&&u.hostname==='img.thesports.com'?u.href:'';}catch{return '';}};
 const dayFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Santiago',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -16,7 +17,7 @@ export const inFourDays=(date,now=Date.now())=>{const day=chileDay(date),start=c
 export function utcDays(now=Date.now()){const start=Date.parse(chileDay(now)+'T00:00:00Z');return Array.from({length:5},(_,i)=>new Date(start+i*86400000).toISOString().slice(0,10));}
 export function normalizeScore(m,now=Date.now(),linkFinished=false){
  const comp=name(m.competition), c=norm(name(m.country)||name(m.country_name)), nc=norm(comp);
- const league=/\b(?:copa |conmebol )?libertadores\b/.test(nc)?'lib':/\b(?:copa |conmebol )?sudamericana\b/.test(nc)?'sud':/^(uefa )?champions league$/.test(nc)?'ucl':countries[c];
+ const league=scopeLeague(c,comp)||(/\b(?:copa |conmebol )?libertadores\b/.test(nc)?'lib':/\b(?:copa |conmebol )?sudamericana\b/.test(nc)?'sud':/^(uefa )?champions league$/.test(nc)?'ucl':countries[c]);
  const phase=matchPhase(m,now),date=new Date(m.time||m.date||'');
  const home=name(m.home_team??m.home),away=name(m.away_team??m.away);
  const id=typeof m.url==='string'?m.url.match(/^\/football\/match\/[a-z0-9-]+\/([a-z0-9]+)\/?$/i)?.[1]:null;
@@ -34,7 +35,7 @@ export function combineSports(primary,rows,now=Date.now()){
   const m=normalizeScore(raw,now,true);if(!m||seen.has(m.id))continue;
   const exact=result.filter(x=>String(x.sportScoreFixtureId||'').toLowerCase()===m.id.toLowerCase());
   if(exact.length===1){const original=exact[0],at=result.indexOf(original);if(identityKey(original)&&identityKey(original)===identityKey(m)&&m.ssSlug){const linked={...original,ssSlug:m.ssSlug,homeLogo:original.homeLogo||m.homeLogo,awayLogo:original.awayLogo||m.awayLogo};if(m.status==='live'&&canUseLive(linked,liveSnapshot(raw),now))Object.assign(linked,{status:'live',score:m.score,elapsed:m.elapsed,secondaryLive:true});if(m.status==='finished'&&canShowSecondaryFinal(linked,secondaryFinalSnapshot(raw),now))linked.secondaryFinal=secondaryFinalSnapshot(raw);result[at]=linked;}continue;}
-  if(exact.length>1||m.status==='finished')continue;
+  if(exact.length>1||m.status==='finished'||!catalogEligible(raw))continue;
   const key=identityKey(m);if(key&&result.some(x=>identityKey(x)===key))continue;
   seen.add(m.id);result.push(m);
  }
@@ -46,10 +47,10 @@ export function teamSlugs(rows){return [...new Set(rows.filter(catalogEligible).
 async function supplementTeams(recent,now,fetcher){
  for(const slug of teamSlugs(recent||[]))teamPool.add(slug);
  while(teamPool.size>120)teamPool.delete(teamPool.values().next().value);
- if(!teamPool.size||teamAttempt&&now-teamAttempt<900000)return now-teamReceived<1800000?teamRows.filter(x=>normalizeScore(x,now,true)):[];
+ if(!teamPool.size||teamAttempt&&now-teamAttempt<900000)return now-teamReceived<1800000?teamRows.filter(x=>catalogEligible(x)&&normalizeScore(x,now,true)):[];
  teamAttempt=now;const pool=[...teamPool],batch=Array.from({length:Math.min(6,pool.length)},(_,i)=>pool[(teamCursor+i)%pool.length]);teamCursor=(teamCursor+batch.length)%pool.length;
  const responses=await Promise.allSettled(batch.map(async slug=>teamMatches(await getJSON(sourceUrl('team',slug,30),fetcher))));
- const good=responses.filter(r=>r.status==='fulfilled');if(good.length){teamRows=mergeRows(now-teamReceived<1800000?teamRows:[],good.flatMap(r=>r.value)).filter(x=>normalizeScore(x,now,true));teamReceived=now;}return now-teamReceived<1800000?teamRows:[];
+ const good=responses.filter(r=>r.status==='fulfilled');if(good.length){teamRows=mergeRows(now-teamReceived<1800000?teamRows:[],good.flatMap(r=>r.value)).filter(x=>catalogEligible(x)&&normalizeScore(x,now,true));teamReceived=now;}return now-teamReceived<1800000?teamRows:[];
 }
 async function getJSON(url,fetcher){const res=await fetcher(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)});if(!res.ok)throw Error('HTTP '+res.status);return res.json();}
 export function datedRows(p){if(Array.isArray(p?.fixtures))return p.fixtures.filter(x=>x&&typeof x==='object'&&!Array.isArray(x));return responseMatches(p);}

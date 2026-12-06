@@ -1,10 +1,11 @@
+import {flagUnverified849} from './catalog-scope-v849.mjs?v=849';
 import {enrichTeamLogos} from './catalog-team-logos-v43.mjs?v=846';
 import { identityMap, attachIdentity } from './catalog-identity-v42.mjs?v=842';
 import { addImported, textKey, normalizeDisplayCompetition, identityKey } from './catalog-v39b.mjs?v=846';
 import { canUseLive, canShowSecondaryFinal } from './live-score.mjs?v=770';
 import { mergePairedStats } from './paired-stats.mjs?v=750';
 import { europeanCompetition, europeanCountries } from './europe-catalog.mjs?v=720';
-import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=846';
+import { combineSports, supplementaryScores, sportsDetail, normalizeScore } from './catalog-sportscore.mjs?v=848';
 import { extraForecasts } from './forecast-markets.mjs?v=810';
 import { client } from './supabase-client.js?v=180';
 import { visibleStatus } from './competition-menu.js?v=846';
@@ -478,8 +479,8 @@ async function runLoadSports(force = false) {
         const potentialSS=[...secondaryByAlias.values()].filter(rows=>rows.length===1).map(rows=>rows[0]);
         const byIdentity=new Map();
         for(const m of potentialSS){if(m.status!=='scheduled')continue;const k=identityKey(m);if(!k)continue;const a=byIdentity.get(k)||[];a.push(m);byIdentity.set(k,a);}
-        for(const m of merged){if(m.sportScoreFixtureId||m.source==='sportscore')continue;const a=byIdentity.get(identityKey(m))||[];if(a.length===1)m.pendingSS={id:a[0].id,slug:a[0].ssSlug};}
-        merged=merged.map(m=>attachIdentity(m,aliases));
+        for(const m of merged){if(m.sportScoreFixtureId||m.source==='sportscore')continue;const a=byIdentity.get(identityKey(m))||[];if(a.length===1){m.pendingSS={id:a[0].id,slug:a[0].ssSlug};m.homeLogo ||= safeLogo(a[0].homeLogo);m.awayLogo ||= safeLogo(a[0].awayLogo);}}
+        merged=merged.map(m=>flagUnverified849(attachIdentity(m,aliases)));
         const logos=await logoPromise;
         enrichTeamLogos(merged,logos?.data||[],[...secondaryByAlias.values()].flat());
         for (const m of merged) m.status = visibleStatus(m);

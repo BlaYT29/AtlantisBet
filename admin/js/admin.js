@@ -1,14 +1,16 @@
+import {catalogVisible849,hasSportScore,registrationTargets849} from '../../assets/js/catalog-scope-v849.mjs?v=849';
+import {allowedCompetition} from '../../assets/js/league-scope-v848.mjs?v=848';
 import { displayTeam, displayCompetition } from '../../assets/js/catalog-names-v40.mjs?v=846';
 import { uniqueCatalog, referenceValues, serverValues } from '../../assets/js/catalog-v39b.mjs?v=846';
 import { registrationTargets, batchTargets, adminQuoteDisplay } from '../../assets/js/catalog-admin-v43.mjs?v=846';
 // ============================================================================
 // BLOQUE 1: IMPORTS, HELPERS Y NAVEGACIÓN
 // ============================================================================
-import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=846';
+import { matches, leagues, name, label, loadSports, feedError, exactFixtureId } from '../../assets/js/data.js?v=849';
 import { indexFeed, resolveFeedLink } from '../../assets/js/catalog-identity.mjs?v=839';
 import { client } from '../../assets/js/supabase-client.js?v=180';
 
-console.info("AtlantisBet catálogo v847 activo (diagnóstico SportScore)");
+console.info("AtlantisBet catálogo v849 activo (calendario principal SportScore)");
 
 const $ = id => document.getElementById(id);
 const tz = 'America/Santiago';
@@ -472,7 +474,7 @@ async function loadOddsAdmin(root,previousReport = '') {
   const nowMs = Date.now();
   const cutoffPastMs = nowMs - (3 * 60 * 60 * 1000);
 
-  const feedItems = uniqueCatalog((matches || []).filter(m=>m.source!=='manual'),m=>m.source==='api'?4:m.source==='sportscore'?3:1)
+  const feedItems = uniqueCatalog((matches || []).filter(m=>m.source!=='manual'&&allowedCompetition(m)&&catalogVisible849(m)),m=>m.source==='api'?4:m.source==='sportscore'?3:1)
     .filter(m => m.source !== 'manual')
     .map(m => {
       const rawStr = String(m.id || '').trim();
@@ -481,14 +483,14 @@ async function loadOddsAdmin(root,previousReport = '') {
       const od = digitsOnly ? oddsByFixture.get(digitsOnly) : null;
       const ex = od?.extra_markets || {};
       const displayOdds=adminQuoteDisplay(m,od,nowMs);
-      const targets=registrationTargets(m,nowMs,isInFeed);
+      const targets=registrationTargets849(m,registrationTargets(m,nowMs,isInFeed));
       const ts = m.date ? new Date(m.date).getTime() : 0;
       const isFinished = m.status === 'finished' || m.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && m.status !== 'live');
       const started = m.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
 
       return {
         source: isInFeed ? 'feed' : 'secondary',
-        canSaveOdds: isInFeed && !started && !isFinished && ts > nowMs,
+        canSaveOdds: isInFeed && hasSportScore(m) && !started && !isFinished && ts > nowMs,
         registerTargets: !started&&!isFinished?targets:[],
         oneXTwoOnly: !!(m.catalogRegisteredV43||m.oddsApiId||m.linkedOddsProvider),
         displayedOdds:displayOdds.values,
@@ -509,7 +511,7 @@ async function loadOddsAdmin(root,previousReport = '') {
       };
     });
 
-  const manualItems = (manualRows || []).map(mf => {
+  const manualItems = (manualRows || []).filter(mf=>allowedCompetition({...mf,league:mf.country_key})).map(mf => {
     const ts = mf.kickoff ? new Date(mf.kickoff).getTime() : 0;
     const isFinished = mf.status === 'finished' || mf.status === 'cancelled' || (ts > 0 && ts < cutoffPastMs && mf.status !== 'live');
     const started = mf.status !== 'scheduled' || (ts > 0 && nowMs >= ts);
@@ -701,7 +703,7 @@ async function loadOddsAdmin(root,previousReport = '') {
     </div>
     <div class="tools" style="flex-wrap:wrap;margin:10px 0">
       <button type="button" id="ssBulk846">Registrar SportScore pendientes</button>
-      <button type="button" id="odBulk846">Registrar Odds API pendientes</button>
+      <button type="button" id="odBulk846">Vincular cuotas Odds API pendientes</button>
       <button type="button" id="ssSync846">Actualizar SportScore (sin créditos Odds)</button>
       <button type="button" id="odSync846">Actualizar The Odds API (1X2)</button>
       <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="noQuotes846"> Solo sin cuotas vigentes</label>
@@ -753,7 +755,7 @@ async function loadOddsAdmin(root,previousReport = '') {
           <td><span class="tag ${it.started && !it.isFinished ? 'live' : (!it.isFinished ? 'pending' : '')}">${escape(it.statusText)}</span></td>
           <td><b>${escape(b1x2)}</b>${it.oddsLabel?`<br><small>${escape(it.oddsLabel)}</small>`:''}</td>
           <td>${extraCount ? `${extraCount} extra` : 'Solo 1X2'}</td>
-          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : it.registerTargets?.length?'':`<small>${it.isInFeed ? 'Edición cerrada' : 'Pendiente de registro verificable'}</small>`}${(it.registerTargets||[]).map((t,j)=>` <button type="button" class="register-catalog-row-btn" data-idx="${idx}" data-target="${j}">${t.kind==='odds'?'Registrar Odds API':'Registrar SportScore'}</button>`).join('')}</td>
+          <td>${it.canSaveOdds ? `<button type="button" class="edit-odds-row-btn" data-idx="${idx}">Editar cuotas</button>` : it.registerTargets?.length?'':`<small>${it.isInFeed ? 'Edición cerrada' : 'Pendiente de registro verificable'}</small>`}${(it.registerTargets||[]).map((t,j)=>` <button type="button" class="register-catalog-row-btn" data-idx="${idx}" data-target="${j}">${t.kind==='odds'?'Vincular cuotas Odds API':'Registrar SportScore'}</button>`).join('')}</td>
         </tr>
       `;
     }).join('') || '<tr><td colspan="5">No hay encuentros para mostrar.</td></tr>';
@@ -777,7 +779,7 @@ async function loadOddsAdmin(root,previousReport = '') {
     root.querySelector('#ssBulk846').disabled=batchBusy||!batchTargets(filtered,'sportscore').length;
     root.querySelector('#odBulk846').disabled=batchBusy||!batchTargets(filtered,'odds').length;
     root.querySelector('#ssBulk846').textContent='Registrar SportScore ('+batchTargets(filtered,'sportscore').length+')';
-    root.querySelector('#odBulk846').textContent='Registrar Odds API ('+batchTargets(filtered,'odds').length+')';
+    root.querySelector('#odBulk846').textContent='Vincular cuotas Odds API ('+batchTargets(filtered,'odds').length+')';
     root.querySelector('#oddsPrevPage').disabled = page <= 0;
     root.querySelector('#oddsNextPage').disabled = (page + 1) >= totalPages;
   };
